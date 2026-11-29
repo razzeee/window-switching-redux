@@ -5,6 +5,7 @@
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
@@ -17,6 +18,7 @@ import {
     calculateEnteredLayout,
     calculateFullLayout,
     rectInPreview,
+    previewPointOnStage,
     CHEVRON_SIZE,
     ICON_SIZE,
 } from './switcherLayout.js';
@@ -109,14 +111,8 @@ function recordBounds(record) {
 
 function destinationForSurface(record, surface, geometry) {
     const bounds = recordBounds(record);
-    const {x: dx, y: dy, width, height} = rectInPreview(bounds, geometry, surface.get_buffer_rect());
-    const angle = (geometry.rotation ?? 0) * Math.PI / 180;
-    return {
-        x: geometry.x + dx * Math.cos(angle) - dy * Math.sin(angle),
-        y: geometry.y + dx * Math.sin(angle) + dy * Math.cos(angle),
-        width, height,
-        rotation: geometry.rotation ?? 0,
-    };
+    const rect = rectInPreview(bounds, geometry, surface.get_buffer_rect());
+    return {...previewPointOnStage(geometry, rect.x, rect.y), width: rect.width, height: rect.height, rotation: geometry.rotation};
 }
 
 export const SwitcherView = GObject.registerClass(
@@ -150,6 +146,7 @@ class SwitcherView extends St.Widget {
                 }
             });
         this._windowSignals = new Map();
+        this._closeCapabilityTimer = 0;
         this._pendingTitleLabels = new Set();
         this._titleLaterId = 0;
         this._geometryLaterId = 0;
@@ -273,6 +270,13 @@ class SwitcherView extends St.Widget {
                 const pressedActor = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
                 return pressedActor === null || !button.contains(pressedActor);
             });
+    }
+
+    _stopCloseCapabilityWatch() {
+        if (this._closeCapabilityTimer !== 0) {
+            GLib.source_remove(this._closeCapabilityTimer);
+            this._closeCapabilityTimer = 0;
+        }
     }
 
     refreshCloseButton() {
@@ -409,6 +413,7 @@ class SwitcherView extends St.Widget {
     }
 
     _disconnectWindowSignals() {
+        this._stopCloseCapabilityWatch();
         if (this._titleLaterId !== 0) {
             global.compositor.get_laters().remove(this._titleLaterId);
             this._titleLaterId = 0;
@@ -1100,6 +1105,7 @@ class SwitcherView extends St.Widget {
     }
 
     setSelection(index) {
+        this._stopCloseCapabilityWatch();
         if (this._selectedIndex >= 0) {
             const previous = this._targetActors[this._selectedIndex];
             if (previous !== undefined) {
@@ -1122,6 +1128,13 @@ class SwitcherView extends St.Widget {
         selected._selectionLabel.visible = true;
         const target = this._targets[index];
         this.refreshCloseButton();
+        // Mutter exposes no change signal for an X11 client's Motif close hint.
+        if (selected._closeButton && target.window.get_client_type() === Meta.WindowClientType.X11) {
+            this._closeCapabilityTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+                this.refreshCloseButton();
+                return GLib.SOURCE_CONTINUE;
+            });
+        }
         const geometryIsMoving = [selected, selected._selectionLabel].some(actor =>
             ['x', 'y', 'width', 'height']
                 .some(property => actor.get_transition(property) !== null));

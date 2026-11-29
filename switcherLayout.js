@@ -64,6 +64,12 @@ export function rectInPreview(bounds, geometry, rect = bounds.frame) {
         width: rect.width * scale, height: rect.height * scale};
 }
 
+export function previewPointOnStage(geometry, x, y) {
+    const angle = geometry.rotation * Math.PI / 180;
+    return {x: geometry.x + x * Math.cos(angle) - y * Math.sin(angle),
+        y: geometry.y + x * Math.sin(angle) + y * Math.cos(angle)};
+}
+
 function groupChrome(cell, previewHeight, themeScale) {
     const iconSize = ICON_SIZE * themeScale;
     const iconY = previewHeight - iconSize / 2;
@@ -103,29 +109,18 @@ export function calculateFullLayout(targets, workArea, getBounds, themeScale = 1
             geometries.set(child.index, geometry);
         });
         if (children.length > 0) {
-            const rectangles = children.map(child => {
+            const corners = children.flatMap(child => {
                 const geometry = geometries.get(child.index);
-                const angle = geometry.rotation * Math.PI / 180;
                 const frame = rectInPreview(getBounds(child.target), geometry);
-                const x = geometry.x + frame.x * Math.cos(angle) - frame.y * Math.sin(angle);
-                const y = geometry.y + frame.x * Math.sin(angle) + frame.y * Math.cos(angle);
-                const dx = frame.width * Math.cos(angle);
-                const dy = frame.width * Math.sin(angle);
-                const ex = -frame.height * Math.sin(angle);
-                const ey = frame.height * Math.cos(angle);
-                return {
-                    x: x + Math.min(0, dx) + Math.min(0, ex),
-                    y: y + Math.min(0, dy) + Math.min(0, ey),
-                    width: Math.abs(dx) + Math.abs(ex), height: Math.abs(dy) + Math.abs(ey),
-                };
+                return [frame.x, frame.x + frame.width].flatMap(x => [frame.y, frame.y + frame.height].map(y => previewPointOnStage(geometry, x, y)));
             });
-            const x = Math.min(...rectangles.map(rect => rect.x));
-            const y = Math.min(...rectangles.map(rect => rect.y));
+            const x = Math.min(...corners.map(point => point.x));
+            const y = Math.min(...corners.map(point => point.y));
             Object.assign(geometries.get(index), {
                 previewX: x - cell.x,
                 previewY: y - cell.y,
-                previewWidth: Math.max(...rectangles.map(rect => rect.x + rect.width)) - x,
-                previewHeight: Math.max(...rectangles.map(rect => rect.y + rect.height)) - y,
+                previewWidth: Math.max(...corners.map(point => point.x)) - x,
+                previewHeight: Math.max(...corners.map(point => point.y)) - y,
             });
         }
         groups.push({target, index, children});

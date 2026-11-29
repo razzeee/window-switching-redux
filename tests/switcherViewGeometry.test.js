@@ -123,7 +123,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         '_geometryFor', '_enteredLayout', '_applyComposition', '_setActorProperties', '_rebasePreview', 'beginExit', '_clearActors',
         'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_positionLabel', '_positionWindowIcon', '_positionGroupChrome',
         '_createUnavailableTarget', '_createIcon', 'enterGroup', 'leaveGroup', '_setLateFadeProperties',
-        '_outlineRect', '_canClose', 'refreshCloseButton', '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowSignals', 'setTargets']
+        '_outlineRect', '_canClose', '_stopCloseCapabilityWatch', 'refreshCloseButton', '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowSignals', 'setTargets']
         .concat(['_syncDesktopStack', '_followDesktopStack', '_disconnectDesktopStack', '_restackPickerPreviews'])
         .map(name => source.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join('\n');
     const View = new Function(...Object.keys(dependencies), `${functions}\nreturn class extends Actor {${methods}};`)(...Object.values(dependencies));
@@ -171,7 +171,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         _pendingTitleLabels: new Set(), _titleLaterId: 0,
         _targets: targets, _targetActors: targetActors, _cloneEntries: [], _sourceGeometrySignals: new Map(), _geometryLaterId: 0,
         _selectedIndex: entered ? 2 : 0, _enteredApplication: entered ? application : null, _entranceTargetIndex: -1,
-        _exitTargetIndex: null, _clickActions: [], _chromeActors: [], _workArea: {x: 0, y: 0, width: 1920, height: 1080},
+        _exitTargetIndex: null, _clickActions: [], _closeCapabilityTimer: 0, _chromeActors: [], _workArea: {x: 0, y: 0, width: 1920, height: 1080},
         _excludeButton() {},
         _connectActivation(actor) { actor._clickGesture = {set_enabled() {}}; },
         _overviewSlots(windows, area) {

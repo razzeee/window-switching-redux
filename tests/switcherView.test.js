@@ -20,7 +20,7 @@ test('accessible focus follows selection across collapsed and entered group scop
         disconnect(id) { assert.ok(stageSignals.delete(id)); },
         get_key_focus() { return focused; },
     };
-    const methods = ['build', '_disconnectKeyFocus', '_connectActivation', 'refreshCloseButton', 'setSelection'].map(name =>
+    const methods = ['build', '_disconnectKeyFocus', '_connectActivation', '_stopCloseCapabilityWatch', 'refreshCloseButton', 'setSelection'].map(name =>
         viewSource.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join(',\n');
     const implementation = new Function('Clutter', 'Atk', 'global', `return {${methods}};`)(
         {ClickGesture: class { connect() { return 1; } }}, {StateType: {SELECTED: 'selected'}}, {stage});
@@ -65,7 +65,7 @@ test('accessible focus follows selection across collapsed and entered group scop
         actors[index]._returnButton.visible = actors[index]._returnButton.can_focus = false;
     }
     const view = {...implementation, set_child_above_sibling() {}, _targets: targets, _targetActors: actors,
-        _selectedIndex: -1, _enteredApplication: null, _clickActions: [],
+        _selectedIndex: -1, _enteredApplication: null, _clickActions: [], _closeCapabilityTimer: 0,
         _build() {}, _wmSettings: {connect() { return 1; }, get_string() { return ':close'; }}, _themeContext: {connect() { return 1; }}};
     const session = {_grab: {}, _targets: targets, _selectedIndex: -1, _enteredApplication: null,
         _view: view, _selectIndex: selectIndex};

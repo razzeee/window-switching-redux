@@ -13,6 +13,7 @@ const areas = [
 const modules = new Map([
     ['resource:///org/gnome/shell/ui/workspace.js', 'export class WorkspaceLayout {}'],
     ['./switcherPresentation.js', 'export class SwitcherPresentation {}'],
+    ['gi://GLib', 'export default {}'],
     ['gi://Gio', 'export default {Settings: class {}}'],
     ['gi://Atk', 'export default {Role: {MENU: 1}}'],
     ['gi://Clutter', 'export default {ShaderEffect: class {}}'],
