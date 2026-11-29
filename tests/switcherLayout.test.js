@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {calculateFullLayout, calculateEnteredLayout, calculateEdgeLayout} from '../switcherLayout.js';
+import {calculateFullLayout, calculateEnteredLayout} from '../switcherLayout.js';
 import {buildTraversal, getTopLevelIndices} from '../windowModel.js';
 
 const area = {x: 100, y: 40, width: 1440, height: 856};
@@ -95,25 +95,23 @@ test('stack footprint is independent of its window count and every member preser
     }
 });
 
-test('entering a group reserves edge context on both sides and keeps it out of the center', () => {
+test('entered layout gives overview slots only to members and preserves their target indices', () => {
     const targets = mixed();
-    const full = calculateFullLayout(targets, area, bounds, titles);
-    const entered = calculateEnteredLayout(targets, app, area, bounds, titles);
-    const edges = calculateEdgeLayout(targets, full, entered.groupIndex, area);
-    assert.equal(edges.size, targets.length - 3);
-    for (const [index, geometry] of edges) {
-        const left = index < entered.groupIndex;
-        if (left) {
-            assert.ok(geometry.x < area.x);
-            assert.ok(geometry.x + geometry.width > area.x);
-            assert.ok(geometry.x + geometry.width < entered.area.x);
-        } else {
-            assert.ok(geometry.x < area.x + area.width);
-            assert.ok(geometry.x > entered.area.x + entered.area.width);
-        }
+    const slots = (members, available, rowSpacing, columnSpacing) => {
+        assert.equal(members.length, 2);
+        assert.ok(rowSpacing >= columnSpacing + titles.window + 32);
+        contained(available, area);
+        return members.reverse().map((member, i) => [available.x + i * 220, available.y, 40, 150, member]);
+    };
+    const {geometries} = calculateEnteredLayout(targets, app, area, bounds, titles, 1, slots);
+    const indices = [...geometries.keys()];
+    assert.ok(indices[0] > indices[1]);
+    for (const index of indices) {
+        assert.equal(geometries.get(index).iconSize, 40);
+        assert.equal(targets[index].application, app);
+        assert.equal(targets[index].kind, 'grouped-window');
+        contained(geometries.get(index), area);
     }
-    for (const geometry of entered.geometries.values())
-        contained(geometry, entered.area);
 });
 
 for (const scale of [1, 2]) {

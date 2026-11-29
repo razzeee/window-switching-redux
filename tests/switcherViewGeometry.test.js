@@ -122,8 +122,8 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         'previewProperties', 'recordBounds', 'destinationForSurface', 'visitActorTree']
         .map(name => source.match(new RegExp(`function ${name}\\([^]*?\\n}`))[0]).join('\n');
     const methods = ['_createClones', '_queueGeometryRefresh', '_disconnectSourceGeometry', '_refreshGeometry',
-        '_applyComposition', '_setActorProperties', '_rebasePreview', 'beginExit', '_clearActors',
-        'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_measureTitleHeights', '_positionLabel', '_positionDirectIcon', '_positionGroupChrome',
+        '_geometryFor', '_enteredLayout', '_applyComposition', '_setActorProperties', '_rebasePreview', 'beginExit', '_clearActors',
+        'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_measureTitleHeights', '_positionLabel', '_positionWindowIcon', '_positionGroupChrome',
         '_createUnavailableTarget', '_createIcon', 'enterGroup', 'leaveGroup', '_setLateFadeProperties',
         '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowTitles', 'setTargets']
         .concat(['_syncDesktopStack', '_followDesktopStack', '_disconnectDesktopStack', '_restackPickerPreviews'])
@@ -157,11 +157,11 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         : [record];
     const targetActors = targets.map(() => {
         const actor = Object.assign(new Actor(), {
-            _previewActors: [], _selectionLabel: new Actor(), _directIcon: new Actor(), _clickGesture: {set_enabled() {}},
-            _iconBin: new Actor(), _downChevron: new Actor(), _upChevron: new Actor(), _groupOutline: new Actor(),
+            _previewActors: [], _selectionLabel: new Actor(), _windowIcon: new Actor(), _clickGesture: {set_enabled() {}},
+            _iconBin: new Actor(), _downChevron: new Actor(), _returnButton: new Actor(), _groupOutline: new Actor(),
         });
         actor._selectionLabel.vfunc_get_preferred_height = () => [theme.fontHeight * theme.scale_factor, theme.fontHeight * theme.scale_factor];
-        for (const child of [actor._selectionLabel, actor._directIcon, actor._iconBin, actor._downChevron, actor._upChevron])
+        for (const child of [actor._selectionLabel, actor._windowIcon, actor._iconBin, actor._downChevron])
             actor.add_child(child);
         return actor;
     });
@@ -173,6 +173,13 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         _selectedIndex: entered ? 2 : 0, _enteredApplication: entered ? application : null, _entranceTargetIndex: -1,
         _exitTargetIndex: null, _clickActions: [], _chromeActors: [], _workArea: {x: 0, y: 0, width: 1920, height: 1080},
         _connectActivation(actor) { actor._clickGesture = {set_enabled() {}}; },
+        _overviewSlots(windows, area) {
+            return windows.map(member => {
+                const {width, height} = member.boundingBox;
+                const scale = Math.min(area.width / width, area.height / height, 0.95);
+                return [area.x, area.y + (area.height - height * scale) / 2, width * scale, height * scale, member];
+            });
+        },
         _build() {
             this._backdropActor = new Actor();
             this._targets.forEach((target, index) => {
@@ -196,8 +203,11 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
             view._queueGeometryRefresh();
         }
     });
-    for (const actor of targetActors)
+    for (const [index, actor] of targetActors.entries()) {
         view.add_child(actor);
+        if (targets[index].kind === 'app-group')
+            view.add_child(actor._returnButton);
+    }
     view.build();
     targets.forEach((target, index) => {
         if (target.kind !== 'app-group')
@@ -220,13 +230,16 @@ function presented(entry) {
 
 function near(actual, expected) { assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`); }
 
-test('group icon chrome is above every grouped window preview and selection actor', () => {
+test('expanded members sit above the dimmer and collapse beneath the group icon', () => {
     const {view} = fixture({entered: true});
     view._restackPickerPreviews();
-    const children = view.get_children();
     const group = view._targetActors[1];
-    for (const actor of [view._targetActors[2], ...view._targetActors[2]._previewActors, group._groupOutline])
-        assert.ok(children.indexOf(group) > children.indexOf(actor), 'group chrome must be topmost');
+    const members = [view._targetActors[2], ...view._targetActors[2]._previewActors];
+    for (const actor of members)
+        assert.ok(view.get_children().indexOf(actor) > view.get_children().indexOf(group._returnButton));
+    view.leaveGroup();
+    for (const actor of members)
+        assert.ok(view.get_children().indexOf(actor) < view.get_children().indexOf(group));
     view.destroy();
 });
 
@@ -278,7 +291,7 @@ for (const phase of ['enter', 'return', 'entrance']) {
         if (phase === 'enter')
             view.enterGroup(application);
         else if (phase === 'entrance')
-            view._applyComposition(true, 220, null, true);
+            view._applyComposition(true, 220, true);
         const labels = [view._targetActors[2]._selectionLabel];
         for (const label of labels) {
             label.opacity = 17;
@@ -419,7 +432,7 @@ test('unchanged buffer notifications do not interrupt an active composition tran
 
 for (const animations of [false, true]) {
     for (const rebase of [false, true]) {
-        test(`out-of-scope previews remain visible but inactive at edges, animations=${animations}, rebase=${rebase}`, () => {
+        test(`out-of-scope previews remain visible but inactive in place, animations=${animations}, rebase=${rebase}`, () => {
             const {view, application} = fixture({entered: true, animations});
             view.leaveGroup();
             for (const entry of view._cloneEntries) {
@@ -436,7 +449,7 @@ for (const animations of [false, true]) {
                 entry.clone.finishTransition();
                 assert.equal(entry.clone.visible, true);
                 if (entry.targetIndex === 0) {
-                    assert.ok(entry.clone.x < view._workArea.x);
+                    near(entry.clone.x, view._fullLayout.geometries.get(0).x);
                     assert.equal(entry.targetActor.reactive, false);
                     assert.equal(entry.targetActor.can_focus, false);
                 }
@@ -710,7 +723,7 @@ for (const entered of [false, true]) {
         assert.deepEqual(view._fullLayout, layout.calculateFullLayout(view._targets, view._workArea, bounds, heights, 2));
         const index = entered ? 2 : 0;
         const expected = entered
-            ? layout.calculateEnteredLayout(view._targets, application, view._workArea, bounds, heights, 2)
+            ? view._enteredLayout(application)
             : view._fullLayout;
         const geometry = expected.geometries.get(index);
         const actor = view._targetActors[index];
@@ -737,7 +750,7 @@ for (const entered of [false, true]) {
         theme.emit('changed');
         flush();
         assert.deepEqual(view._fullLayout, oldLayout, 'returning to scale 1 restores the original layout');
-        assert.equal(view._targetActors[0]._directIcon.width, 64);
+        assert.equal(view._targetActors[0]._windowIcon.width, 64);
         assert.equal(actor._selectionLabel.height, 20);
         view.destroy();
         assert.equal(theme.signals.size, 0);
@@ -746,22 +759,17 @@ for (const entered of [false, true]) {
 
 test('HiDPI icon backing sizes and chrome positions apply theme scale exactly once', () => {
     const {view} = fixture({entered: true, themeScale: 2});
-    const direct = view._targetActors[0]._directIcon;
+    const direct = view._targetActors[0]._windowIcon;
     const directGeometry = view._fullLayout.geometries.get(0);
     assert.equal(direct.width, 128);
     near(direct.width * direct.scale_x, 128);
     near(direct.x + direct.width * direct.scale_x / 2, directGeometry.width / 2);
     const group = view._targetActors[1];
-    const s = group._upChevron.scale_x;
-    assert.ok(s > 0 && s <= 1);
-    assert.equal(group._iconBin.width, 128);
-    assert.equal(group._upChevron.width, 80);
-    assert.equal(group._upChevron.height, 64);
-    near(group._iconBin.scale_x, s);
-    near(group._upChevron.x + 40 * s, group.width / 2);
-    near(group._upChevron.y + 64 * s, group._iconBin.y);
-    near(group._selectionLabel.y, group._iconBin.y + 128 * s + 32 * s);
-    near(group._selectionLabel.scale_y, s, 'label uses shrink scale only');
+    assert.equal(group._iconBin.visible, false);
+    const member = view._targetActors[2];
+    assert.equal(member._windowIcon.visible, true);
+    assert.equal(member._windowIcon.width, 128);
+    near(member._selectionLabel.y, member.height + 64 + 16);
     view._enteredApplication = null;
     view._applyComposition(false);
     const geometry = view._fullLayout.geometries.get(1);
@@ -821,7 +829,7 @@ test('rebuild cleanup keeps one theme and focus subscription and cancels its pen
 for (const exit of ['destroy', 'cancel', 'activate']) {
     test(`theme work cannot revive a closing view, exit=${exit}`, () => {
         const {view, theme, parent, pending, flush, stage} = fixture({entered: true, animations: true});
-        const descendant = view._targetActors[1]._upChevron;
+        const descendant = view._targetActors[1]._returnButton;
         assert.equal(stage.signals.size, 1);
         theme.emit('changed');
         parent.emit('notify::size');

@@ -201,12 +201,27 @@ async function testInitialLabels(view) {
     console.log('PASS: initial hidden window/application titles use styled intrinsic widths');
 }
 
+function testOverviewRows(view) {
+    const sizes = [[300, 220], [1200, 800], [300, 220]];
+    const members = sizes.map(([width, height], i) => ({
+        boundingBox: {width, height}, windowCenter: {x: i * 100, y: i * 100},
+        window: {get_stable_sequence: () => i},
+    }));
+    const area = {x: 0, y: 0, width: 1305.6, height: 717.6};
+    const slots = view._overviewSlots(members, area, 80, 20);
+    assert(slots.every(([x], i) => i === 0 || x >= slots[i - 1][0] + slots[i - 1][2]),
+        'Overview keeps two small windows and one tall window side by side');
+    const narrow = view._overviewSlots(members, {...area, width: 400}, 80, 20);
+    assert(narrow.some(([, y], i) => i > 0 && y >= narrow[i - 1][1] + narrow[i - 1][3]),
+        'Overview wraps the same windows in a narrow work area');
+}
+
 async function testEnlargedTitles(view, groupIndex) {
     const check = async entered => {
         const indices = view._targets.flatMap((target, index) => {
             if (!entered)
                 return target.kind === 'grouped-window' ? [] : [index];
-            return target.application === view._targets[groupIndex].application && target.kind !== 'direct-window' ? [index] : [];
+            return target.application === view._targets[groupIndex].application && target.kind === 'grouped-window' ? [index] : [];
         });
         const windows = indices.filter(index => view._targets[index].kind !== 'app-group');
         for (const index of indices) {
@@ -244,8 +259,11 @@ async function testEnlargedTitles(view, groupIndex) {
             assert(y + height <= nextRowTop + 1, `Enlarged title stays above next row at ${nextRowTop}: ${diagnostic}`);
             if (index === groupIndex)
                 assert(y + height <= actor.y + actor.height + 1, 'Enlarged application title stays within group');
-            else if (entered)
-                assert(y + height <= view._targetActors[groupIndex].y + 1, 'Last title row stays above application chrome');
+            if (entered) {
+                for (const member of windows.map(i => view._targetActors[i]))
+                    assert(member._selectionLabel.mapped && member._windowIcon.mapped, 'Every member retains its own icon and title during traversal');
+                assert(!view._targetActors[groupIndex]._iconBin.mapped, 'Entered group has no shared footer icon');
+            }
         }
     };
     await check(false);
@@ -275,7 +293,7 @@ async function testLiveTheme(view, groupIndex, childIndex) {
         assert(view._themeScale === 2, 'View uses the current theme scale');
         assert(view._selectedIndex === directIndex, 'Theme refresh preserves selection');
         assert(view._cloneEntries.every((entry, index) => entry.clone === clones[index]), 'Theme refresh preserves live clones');
-        const direct = view._targetActors[directIndex]._directIcon;
+        const direct = view._targetActors[directIndex]._windowIcon;
         const group = view._targetActors[groupIndex];
         assertNear(direct.width, 128, 'Direct icon backing scales to 200%');
         assertNear(group._iconBin.width, 128, 'Group icon backing scales to 200%');
@@ -614,7 +632,7 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         check(direct, 'Secondary click must not finish');
 
         const group = session._view._targetActors[groupIndex];
-        assert(!group._upChevron.visible, 'Inactive up chevron is hidden');
+        assert(!group._returnButton.visible, 'Inactive return button is hidden');
         const down = group._downChevron;
         const [downX, downY] = down.get_transformed_position();
         const [downWidth, downHeight] = down.get_transformed_size();
@@ -646,18 +664,23 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
         assert(session !== null && session._enteredApplication === targets[groupIndex].application,
             'Down chevron click enters group instead of activating parent');
-        assert(!group._downChevron.visible && group._upChevron.visible, 'Entered chevron visibility');
-        await pointAtActor(group._upChevron);
+        assert(!group._downChevron.visible && group._returnButton.mapped, 'Entering replaces the down chevron with the dimmed background');
+        assert(group._returnButton.get_paint_opacity() === 255, 'The dimmed background is painted after entrance');
+        const area = session._view._workArea;
+        assert(group._returnButton.get_parent() === session._view, 'Grid reflow cannot move the dimmed background');
+        const [backdropX, backdropY] = group._returnButton.get_transformed_position();
+        const [backdropWidth, backdropHeight] = group._returnButton.get_transformed_size();
+        assertNear(backdropX, area.x, 'Backdrop begins at work area x');
+        assertNear(backdropY, area.y, 'Backdrop begins at work area y');
+        assertNear(backdropWidth, area.width, 'Backdrop covers work area width');
+        assertNear(backdropHeight, area.height, 'Backdrop covers work area height');
+        await motion(area.x + 4, area.y + 4);
+        const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, area.x + 4, area.y + 4);
+        assert(picked === group._returnButton, 'Dimmed background receives the return click');
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
-        await motion(2, global.stage.height - 2);
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-        assert(session !== null && session._enteredApplication === targets[groupIndex].application,
-            'Up chevron release outside must not leave or activate');
-        await pointAtActor(group._upChevron);
-        await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
-        await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-        check(groupIndex, 'Up chevron click leaves group without activating parent');
-        assert(session._enteredApplication === null && group._downChevron.visible && !group._upChevron.visible,
+        check(groupIndex, 'Background click leaves group without activating parent');
+        assert(session._enteredApplication === null && group._downChevron.visible && !group._returnButton.visible,
             'Leaving restores collapsed scope and chevrons');
         console.log('PASS: real chevron clicks and outside releases preserve modal and do not activate parent');
 
@@ -695,7 +718,7 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
     }
 }
 
-async function testChevronConfirmation(SwitcherSession, targets, startingWindow, groupIndex) {
+async function testScopeButtonConfirmation(SwitcherSession, targets, startingWindow, groupIndex) {
     const seat = global.stage.context.get_backend().get_default_seat();
     let keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     const modalCount = Main.modalCount;
@@ -754,29 +777,29 @@ async function testChevronConfirmation(SwitcherSession, targets, startingWindow,
             const view = session._view;
             const group = view._targetActors[groupIndex];
             for (const entered of [false, true]) {
-                const chevron = entered ? group._upChevron : group._downChevron;
-                const inactive = entered ? group._downChevron : group._upChevron;
-                assert(chevron.mapped && chevron.can_focus && chevron.reactive, 'Active chevron is operable');
-                assert(!inactive.visible && !inactive.can_focus, 'Inactive chevron is hidden and unfocusable');
-                const accessible = chevron.get_accessible();
-                assert(accessible instanceof Atk.Component, 'Chevron exposes real ATK focus');
-                assert(accessible.grab_focus(), 'ATK focuses active chevron');
-                assert(global.stage.get_key_focus() === chevron, 'Chevron retains ATK focus');
+                const scopeButton = entered ? group._returnButton : group._downChevron;
+                const inactive = entered ? group._downChevron : group._returnButton;
+                assert(scopeButton.mapped && scopeButton.can_focus && scopeButton.reactive, 'Active scope button is operable');
+                assert(!inactive.visible && !inactive.can_focus, 'Inactive scope button is hidden and unfocusable');
+                const accessible = scopeButton.get_accessible();
+                assert(accessible instanceof Atk.Component, 'Scope button exposes real ATK focus');
+                assert(accessible.grab_focus(), 'ATK focuses active scope button');
+                assert(global.stage.get_key_focus() === scopeButton, 'Scope button retains ATK focus');
                 assert((session._enteredApplication !== null) === entered, 'Focus alone does not change scope');
                 await key(symbol, symbol === Clutter.KEY_Return || symbol === Clutter.KEY_space);
-                assert(session !== null && Main.modalCount === modalCount + 1, 'Chevron confirmation retains session and grab');
-                assert(session._enteredApplication === (entered ? null : application), 'Confirmation operates the focused chevron');
+                assert(session !== null && Main.modalCount === modalCount + 1, 'Scope button confirmation retains session and grab');
+                assert(session._enteredApplication === (entered ? null : application), 'Confirmation operates the focused scope button');
                 assert(global.stage.get_key_focus() === view._targetActors[session._selectedIndex], 'Scope transition restores target focus');
-                assert(!chevron.visible && !chevron.can_focus, 'Operated chevron becomes hidden and unfocusable');
-                assert(chevron.get_accessible().grab_focus(), 'ATK can request even a hidden actor');
-                assert(global.stage.get_key_focus() === view._targetActors[session._selectedIndex], 'Hidden chevron focus normalizes to selected target');
+                assert(!scopeButton.visible && !scopeButton.can_focus, 'Operated scope button becomes hidden and unfocusable');
+                assert(scopeButton.get_accessible().grab_focus(), 'ATK can request even a hidden actor');
+                assert(global.stage.get_key_focus() === view._targetActors[session._selectedIndex], 'Hidden scope button focus normalizes to selected target');
             }
             const expected = targets[groupIndex].windows[0].window;
             await key(symbol);
             assert(session === null && Main.modalCount === modalCount, 'Target confirmation finishes after leaving group');
             assert(global.display.focus_window === expected, 'Every confirmation key activates the selected target');
         }
-        console.log('PASS: real ATK chevron focus; virtual Return/KP_Enter/Space and captured ISO_Enter operate scope and targets with focus recovery');
+        console.log('PASS: real ATK scope button focus; virtual Return/KP_Enter/Space and captured ISO_Enter operate scope and targets with focus recovery');
         console.log('PASS: held virtual Return/Space produce Mutter repeat events without committing after group transitions');
     } finally {
         if (pressedKey !== null)
@@ -827,6 +850,7 @@ export async function run() {
         await Scripting.waitLeisure();
         assert(view._cloneEntries.some(entry => entry.source === startingWindow.get_compositor_private()),
             'Preview must clone the real helper window');
+        testOverviewRows(view);
         assertWorkArea(view, workArea);
         const children = view.get_children();
         const groupActor = view._targetActors[groupIndex];
@@ -885,7 +909,7 @@ export async function run() {
         view.destroy();
         view = null;
         await testSession(SwitcherSession, targets, startingWindow, groupIndex, childIndex);
-        await testChevronConfirmation(SwitcherSession, targets, startingWindow, groupIndex);
+        await testScopeButtonConfirmation(SwitcherSession, targets, startingWindow, groupIndex);
         await testLifecycle(extension);
     } finally {
         if (view !== null) {

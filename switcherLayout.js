@@ -3,7 +3,6 @@
 // and can maintain this code.
 
 export const ICON_SIZE = 64;
-export const DIRECT_ICON_SIZE = ICON_SIZE;
 export const CHEVRON_SIZE = 24;
 const GAP = 32;
 const MARGIN = 48;
@@ -57,13 +56,13 @@ function fit(bounds, cell, clearance, themeScale, stack = false) {
     };
 }
 
-function groupChrome(cell, previewHeight, themeScale, titleHeight, entered = false) {
+function groupChrome(cell, previewHeight, themeScale, titleHeight) {
     const iconSize = ICON_SIZE * themeScale;
-    const iconY = entered ? (CHEVRON_SIZE + 8) * themeScale : previewHeight - iconSize / 2;
+    const iconY = previewHeight - iconSize / 2;
     return {
         x: cell.x, y: cell.y, width: cell.width,
-        height: iconY + iconSize + (entered ? 16 : CHEVRON_SIZE + 24) * themeScale + titleHeight,
-        previewHeight, previewWidth: entered ? 0 : cell.width, previewX: 0, previewY: 0,
+        height: iconY + iconSize + (CHEVRON_SIZE + 24) * themeScale + titleHeight,
+        previewHeight, previewWidth: cell.width, previewX: 0, previewY: 0,
         iconSize, iconX: (cell.width - iconSize) / 2, iconY, chromeScale: 1, rotation: 0,
     };
 }
@@ -123,43 +122,26 @@ export function calculateFullLayout(targets, workArea, getBounds, titleHeights, 
     return {geometries, groups, cells};
 }
 
-export function calculateEnteredLayout(targets, application, workArea, getBounds, titleHeights, themeScale = 1) {
+export function calculateEnteredLayout(targets, application, workArea, getBounds, titleHeights, themeScale, overviewSlots) {
     const groupIndex = targets.findIndex(target => target.kind === 'app-group' && target.application === application);
     if (groupIndex < 0)
         return null;
-    const area = inset(workArea, workArea.width * 0.16, Math.min(MARGIN * themeScale, workArea.height / 8));
-    const footerHeight = (ICON_SIZE + CHEVRON_SIZE + 24) * themeScale + titleHeights.app;
-    const gallery = {...area, height: Math.max(1, area.height - footerHeight)};
-    const indices = targets.flatMap((target, index) =>
-        target.kind === 'grouped-window' && target.application === application ? [index] : []);
-    const clearance = 16 * themeScale + titleHeights.window;
-    const cells = grid(indices, gallery, clearance, themeScale);
-    const geometries = new Map(indices.map(index => [index, fit(getBounds(targets[index]), cells.get(index), clearance, themeScale)]));
-    geometries.set(groupIndex, groupChrome({x: area.x, y: gallery.y + gallery.height, width: area.width}, 0, themeScale, titleHeights.app, true));
-    return {geometries, groupIndex, area, cells};
-}
 
-export function calculateEdgeLayout(targets, full, groupIndex, workArea) {
+    const area = inset(workArea, workArea.width * 0.16, workArea.height * 0.14);
+    const clearance = (ICON_SIZE / 2 + 8) * themeScale + titleHeights.window;
+    area.height = Math.max(1, area.height - clearance);
+    const windows = targets.flatMap((target, index) => {
+        if (target.kind !== 'grouped-window' || target.application !== application)
+            return [];
+        const boundingBox = getBounds(target);
+        const windowCenter = {x: boundingBox.x + boundingBox.width / 2, y: boundingBox.y + boundingBox.height / 2};
+        return [{index, boundingBox, windowCenter, window: target.window}];
+    });
+    const gap = Math.min(20 * themeScale, area.width / (2 * windows.length));
     const geometries = new Map();
-    const indices = [...full.cells.keys()].filter(index => index !== groupIndex);
-    for (const left of [true, false]) {
-        const side = indices.filter(index => (index < groupIndex) === left);
-        side.forEach((index, position) => {
-            const cell = full.cells.get(index);
-            const group = full.groups.find(candidate => candidate.index === index);
-            const previews = group === undefined ? [full.geometries.get(index)]
-                : group.children.map(child => full.geometries.get(child.index));
-            const start = Math.min(...previews.map(geometry => geometry.x));
-            const end = Math.max(...previews.map(geometry => geometry.x + geometry.width));
-            const reveal = Math.min((end - start) * 0.45, workArea.width * (0.07 + 0.04 * (position + 1) / side.length));
-            const dx = left ? workArea.x + reveal - end : workArea.x + workArea.width - reveal - start;
-            const y = workArea.y + (workArea.height - cell.height) / 2 +
-                (position - (side.length - 1) / 2) * Math.min(36, workArea.height * 0.4 / side.length);
-            for (const member of [index, ...(group?.children.map(child => child.index) ?? [])]) {
-                const geometry = full.geometries.get(member);
-                geometries.set(member, {...geometry, x: geometry.x + dx, y: geometry.y + y - cell.y});
-            }
-        });
+    if (windows.length) {
+        for (const [x, y, width, height, member] of overviewSlots(windows, area, clearance + gap, gap))
+            geometries.set(member.index, {x, y, width, height, iconSize: Math.min(width, ICON_SIZE * themeScale), chromeScale: 1, rotation: 0});
     }
-    return geometries;
+    return {groupIndex, geometries};
 }

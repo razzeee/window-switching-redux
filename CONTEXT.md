@@ -62,9 +62,8 @@ direct window targets and app group targets. An entered group exposes only its
 grouped window targets. Hovering a preview in a collapsed group selects the
 group without entering it.
 
-**Edge context**:
-The partially visible, inactive top-level targets at the left and right edges
-while a group is entered. They preserve the surrounding grid's spatial context
+**Dimmed grid**:
+The inactive top-level targets that remain in place behind an entered group. They preserve the surrounding grid's spatial context
 but cannot receive selection or activation until the group is left.
 
 **Traversal sequence**:
