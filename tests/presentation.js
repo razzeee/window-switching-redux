@@ -2,15 +2,11 @@
 // Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript
 // and can maintain this code.
 
-import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
-import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
-
-const TestClipEffect = GObject.registerClass(class TestClipEffect extends Clutter.Effect {});
 
 function assert(condition, message) {
     if (!condition)
@@ -34,7 +30,7 @@ export async function testPresentation(extension, window) {
     const marker = new St.Widget({width: 100, height: 100,
         background_color: new Cogl.Color({red: 211, green: 37, blue: 173, alpha: 255})});
     source.add_child(marker);
-    const owner = new SwitcherPresentation(() => new TestClipEffect(), () => {});
+    const owner = new SwitcherPresentation(() => {});
     try {
         const [x, y] = source.get_transformed_position();
         await Scripting.sleep(100);
@@ -46,6 +42,8 @@ export async function testPresentation(extension, window) {
         await Scripting.sleep(200);
         const desktop = await pixel(x + 30, y + 30);
         const preview = await pixel(50, 90);
+        const corner = await pixel(21, 61);
+        assert(corner.red === 211 && corner.green === 37, 'Clone paints the source all the way to its corner');
         assert(!(desktop.red === 211 && desktop.green === 37), 'No desktop copy remains behind the preview');
         assert(preview.red === 211 && preview.green === 37, 'Clone paints the suppressed source');
         marker.background_color = new Cogl.Color({red: 0, green: 255, blue: 0, alpha: 255});

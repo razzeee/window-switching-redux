@@ -4,7 +4,6 @@
 
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
-import Cogl from 'gi://Cogl';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
@@ -17,6 +16,9 @@ import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {testLifecycle} from './lifecycle.js';
 import {testPresentation} from './presentation.js';
 import {testDesktopStacking} from './stacking.js';
+
+const noop = () => {};
+const viewCallbacks = {confirmTarget: noop, enterGroupRequested: noop, leaveGroupRequested: noop, pointerMoved: noop, targetFocused: noop, closeRequested: noop};
 
 function assert(condition, message) {
     if (!condition)
@@ -38,7 +40,7 @@ async function testLabel(view, index) {
     view.setSelection(index);
     const label = view._targetActors[index]._selectionLabel;
     label.text = 'i';
-    view._positionLabel(label, 600, 20, 1);
+    view._positionLabel(label, {width: 600, y: 20, chromeScale: 1});
     const shortWidth = label.width;
     const text = 'A much wider window title that must recover after a narrow preview';
     const probe = new St.Label({text, style_class: label.style_class});
@@ -50,25 +52,25 @@ async function testLabel(view, index) {
     label.text = text;
     const narrow = naturalWidth / 3;
     const wide = naturalWidth * 2;
-    view._positionLabel(label, narrow, 20, 1);
+    view._positionLabel(label, {width: narrow, y: 20, chromeScale: 1});
     assertNear(label.width, narrow, 'Short title grows to the narrow preview limit');
-    view._positionLabel(label, wide, 20, 0.75);
+    view._positionLabel(label, {width: wide, y: 20, chromeScale: 0.75});
     assertNear(label.width, naturalWidth, 'Wide preview restores intrinsic title width');
     assertNear(label.x, (wide - naturalWidth * 0.75) / 2, 'Scaled title is centered');
 
-    view._positionLabel(label, narrow, 20, 1);
+    view._positionLabel(label, {width: narrow, y: 20, chromeScale: 1});
     await Scripting.waitLeisure();
     assert(label.mapped, 'Label must be mapped for real Clutter animations');
     assert(St.Settings.get().enable_animations, 'Run smoke with animations enabled');
-    view._positionLabel(label, wide, 30, 0.75, true);
+    view._positionLabel(label, {width: wide, y: 30, chromeScale: 0.75}, true);
     assert(label.get_transition('width') !== null, 'Widening must create a real width transition');
     await Scripting.sleep(60);
     assert(label.width > narrow && label.width < naturalWidth, 'Widening reaches an intermediate width');
-    view._positionLabel(label, narrow, 20, 1, true);
+    view._positionLabel(label, {width: narrow, y: 20, chromeScale: 1}, true);
     await Scripting.sleep(300);
     await Scripting.waitLeisure();
     assertNear(label.width, narrow, 'Mid-animation reversal returns to narrow width');
-    view._positionLabel(label, wide, 30, 0.75, true);
+    view._positionLabel(label, {width: wide, y: 30, chromeScale: 0.75}, true);
     await Scripting.sleep(300);
     await Scripting.waitLeisure();
     assertNear(label.width, naturalWidth, 'Animated widening restores intrinsic width after reversal');
@@ -96,13 +98,13 @@ async function testTitleNotification(view) {
             const label = actor._selectionLabel;
             label.text = staleTitle;
             label.show();
-            view._positionLabel(label, 20, 20, 1);
+            view._positionLabel(label, {width: 20, y: 20, chromeScale: 1});
         }
         await Scripting.waitLeisure();
         const transitions = actors.map(actor => {
             const label = actor._selectionLabel;
             assert(label.mapped, 'Both title labels must be mapped for real transitions');
-            view._positionLabel(label, 1200, 30, 0.75, true);
+            view._positionLabel(label, {width: 1200, y: 30, chromeScale: 0.75}, true);
             label.opacity = 17;
             label.ease({opacity: 200, duration: 1000});
             const saved = new Map();
@@ -188,7 +190,7 @@ async function testInitialLabels(view) {
     });
     view.add_child(label);
     try {
-        view._positionLabel(label, 4000, 0, 1);
+        view._positionLabel(label, {width: 4000, y: 0, chromeScale: 1});
         const initialWidth = label.width;
         label.show();
         await Scripting.waitLeisure();
@@ -254,14 +256,10 @@ async function testEnlargedTitles(view, groupIndex) {
             assert([x, y, width, height].every(Number.isFinite), `Painted title bounds must be finite: ${diagnostic}`);
             assert(x >= area.x - 1 && x + width <= area.x + area.width + 1 &&
                 y >= area.y - 1 && y + height <= area.y + area.height + 1, `Enlarged title stays within work area: ${diagnostic}`);
-            const nextRowTop = Math.min(Infinity, ...windows.map(next => view._targetActors[next])
-                .filter(next => next.y > actor.y + actor.height + 1).map(next => next.y));
-            assert(y + height <= nextRowTop + 1, `Enlarged title stays above next row at ${nextRowTop}: ${diagnostic}`);
-            if (index === groupIndex)
-                assert(y + height <= actor.y + actor.height + 1, 'Enlarged application title stays within group');
+            assert(view._targetActors.filter(target => target._selectionLabel.mapped).length === 1, 'Only the selected title is mapped');
             if (entered) {
                 for (const member of windows.map(i => view._targetActors[i]))
-                    assert(member._selectionLabel.mapped && member._windowIcon.mapped, 'Every member retains its own icon and title during traversal');
+                    assert(member._windowIcon.mapped, 'Every member retains its own icon during traversal');
                 assert(!view._targetActors[groupIndex]._iconBin.mapped, 'Entered group has no shared footer icon');
             }
         }
@@ -344,69 +342,6 @@ function assertSelection(view, index, message, selectionActor = view._targetActo
     visit(view);
     assert(styled.length === 1 && styled[0] === selectionActor,
         `${message}: exactly one selected-style actor at index ${index}`);
-}
-
-async function testRoundedPixels(view) {
-    const Effect = view._cloneEntries[0].clone.get_effects()[0].constructor;
-    assert(view._cloneEntries[0].clone.get_effects()[0] instanceof Clutter.ShaderEffect,
-        'Rounded previews use the GNOME 51 shader effect');
-    const background = new Clutter.Actor({
-        x: 100, y: 100, width: 160, height: 160,
-        background_color: new Cogl.Color({red: 0, green: 0, blue: 255, alpha: 255}),
-    });
-    const preview = new Clutter.Actor({x: 20, y: 20, width: 100, height: 100});
-    const source = new Clutter.Actor({width: 100, height: 100});
-    preview.add_child(source);
-    preview.add_effect(new Effect(12));
-    background.add_child(preview);
-    Main.uiGroup.add_child(background);
-    // Shell 50 shell-screenshot.c captures stage pixels without the cursor.
-    const pixel = async (x, y) => {
-        const screenshot = new Shell.Screenshot();
-        const result = await new Promise(resolve => screenshot.pick_color(x, y, (_object, result) => resolve(result)));
-        const [ok, color] = screenshot.pick_color_finish(result);
-        assert(ok, 'Pixel capture succeeds');
-        return [color.red, color.green, color.blue];
-    };
-    try {
-        for (const [alpha, opacity, size] of [[255, 255, 100], [128, 255, 120], [255, 128, 100], [128, 128, 110]]) {
-            // Resizing replaces the offscreen pipeline; the shader must still clip it.
-            preview.set_size(size, size);
-            source.set_size(size, size);
-            source.background_color = new Cogl.Color({red: 255, green: 0, blue: 0, alpha});
-            preview.opacity = opacity;
-            await new Promise(resolve => {
-                const signal = global.stage.connect('after-paint', () => {
-                    global.stage.disconnect(signal);
-                    resolve();
-                });
-                global.stage.queue_redraw();
-            });
-            const center = await pixel(170, 170);
-            const expectedRed = alpha * opacity / 255;
-            assert(Math.abs(center[0] - expectedRed) <= 2 && center[1] === 0 && Math.abs(center[2] - (255 - expectedRed)) <= 2,
-                `Premultiplied center alpha=${alpha} opacity=${opacity}: expected red ${expectedRed}, got ${center}`);
-            const corner = await pixel(120, 120);
-            assert(corner[0] === 0 && corner[2] === 255, `Clipped corner preserves background: ${corner}`);
-            // A partially covered red edge over blue must conserve red + blue.
-            // This catches coverage being multiplied into RGB a second time by blending.
-            const radius = 12 * St.ThemeContext.get_for_stage(global.stage).scale_factor;
-            const edgeX = Math.round(radius * (1 - 1 / Math.sqrt(2)));
-            let partial = false;
-            for (let y = edgeX - 2; y <= edgeX + 2; y++) {
-                const edge = await pixel(120 + edgeX, 120 + y);
-                if (edge[2] > 255 - expectedRed + 4 && edge[2] < 251) {
-                    partial = true;
-                    assert(Math.abs(edge[0] + edge[2] - 255) <= 2 && edge[1] === 0,
-                        `Rounded edge alpha=${alpha} opacity=${opacity} preserves coverage: ${edge}`);
-                }
-            }
-            assert(partial, 'Fixture samples a partially covered rounded edge');
-            console.log(`PASS: rounded pixels size=${size} alpha=${alpha} opacity=${opacity}, center=${center}, clipped corner and antialiased edge`);
-        }
-    } finally {
-        background.destroy();
-    }
 }
 
 async function testPreviewMapping(view, application) {
@@ -572,8 +507,18 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         }
         await motion(x + 2, y);
         check(groupIndex, 'Real motion restores pointer selection');
-        await key(Clutter.KEY_Down);
-        check(childIndex, 'Enter group keeps keyboard selection with stationary pointer');
+        await key(Clutter.KEY_Return);
+        // The helper windows have equal heights. Read their settled positions,
+        // independently of the order supplied by the layout to the session.
+        const visual = targets.flatMap((target, index) => target.kind === 'grouped-window' && target.application === targets[groupIndex].application ? [index] : []);
+        const actors = session._view._targetActors;
+        visual.sort((a, b) => actors[a].y - actors[b].y || actors[a].x - actors[b].x);
+        assert(actors[visual.at(-1)].y > actors[visual[0]].y, 'Group navigation fixture spans multiple rows');
+        for (const index of visual) {
+            check(index, 'Group traversal follows the displayed row');
+            await key(Clutter.KEY_Right);
+        }
+        check(visual[0], 'Group traversal wraps to top left');
         for (const [index, target] of targets.entries()) {
             if (target.kind === 'direct-window' || target.application !== targets[groupIndex].application) {
                 const actor = session._view._targetActors[index];
@@ -591,7 +536,7 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         assert(otherChild >= 0, 'Entered group has another window');
         await pointAt(otherChild);
         check(otherChild, 'Real pointer selects individual entered window');
-        await key(Clutter.KEY_Up);
+        await key(Clutter.KEY_Escape);
         check(groupIndex, 'Leave group keeps keyboard selection with stationary pointer');
         assert(session._view._cloneEntries.every(entry => entry.clone.mapped && entry.clone.get_children().every(clone => clone.mapped)),
             'Leaving group remaps preview siblings and their Clutter.Clones');
@@ -794,9 +739,11 @@ async function testScopeButtonConfirmation(SwitcherSession, targets, startingWin
                 assert(scopeButton.get_accessible().grab_focus(), 'ATK can request even a hidden actor');
                 assert(global.stage.get_key_focus() === view._targetActors[session._selectedIndex], 'Hidden scope button focus normalizes to selected target');
             }
-            const expected = targets[groupIndex].windows[0].window;
             await key(symbol);
-            assert(session === null && Main.modalCount === modalCount, 'Target confirmation finishes after leaving group');
+            assert(session._enteredApplication === application, 'Confirming the selected stack opens it again');
+            const expected = targets[view.groupOrder[0]].window;
+            await key(symbol);
+            assert(session === null && Main.modalCount === modalCount, 'Confirming the individual window finishes the session');
             assert(global.display.focus_window === expected, 'Every confirmation key activates the selected target');
         }
         console.log('PASS: real ATK scope button focus; virtual Return/KP_Enter/Space and captured ISO_Enter operate scope and targets with focus recovery');
@@ -828,14 +775,14 @@ export async function run() {
         await Scripting.waitLeisure();
         // A group is eligible only beyond the four recent direct-window slots.
         // Scripting's convenience wrappers log and swallow D-Bus failures instead of rejecting.
-        for (let i = 0; i < 7; i++)
+        for (let i = 0; i < 10; i++)
             await helper.CreateWindowAsync(640 + i * 20, 480, false, false, false, false);
         await helper.WaitWindowsAsync();
         Main.overview.hide();
         await Scripting.waitLeisure();
         const targets = extension.stateObj._controller._snapshot();
         await testPresentation(extension, targets[0].window);
-        await testDesktopStacking(extension, targets.filter(target => target.kind !== 'app-group'));
+        await testDesktopStacking(extension, targets.filter(target => target.kind !== 'app-group'), viewCallbacks);
         const groupIndex = targets.findIndex(target => target.kind === 'app-group' && target.windows.length >= 2);
         assert(groupIndex >= 0, 'Helper windows must form a real application group');
         const childIndex = targets.findIndex(target =>
@@ -843,7 +790,7 @@ export async function run() {
         assert(childIndex >= 0, 'Helper group must contain a preview');
         const startingWindow = targets[childIndex].window;
         const workArea = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
-        view = new SwitcherView(targets, startingWindow, () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         Main.uiGroup.add_child(view);
         view.build();
         await Scripting.sleep(300);
@@ -861,12 +808,13 @@ export async function run() {
         }
         assert(children.indexOf(groupActor) > children.indexOf(groupActor._groupOutline), 'Group icon must paint above its outline');
         const geometry = view._fullLayout.geometries.get(groupIndex);
-        assertNear(groupActor._groupOutline.x, geometry.x + geometry.previewX, 'Group outline follows stack horizontal bounds');
-        assertNear(groupActor._groupOutline.y, geometry.y + geometry.previewY, 'Group outline follows stack vertical bounds');
-        assertNear(groupActor._groupOutline.width, geometry.previewWidth, 'Group outline follows stack width');
-        assertNear(groupActor._groupOutline.height, geometry.previewHeight, 'Group outline follows stack height');
+        assertNear(groupActor._groupOutline.x, geometry.x + geometry.previewX - 6 * view._themeScale, 'Group outline follows stack horizontal bounds');
+        assertNear(groupActor._groupOutline.y, geometry.y + geometry.previewY - 6 * view._themeScale, 'Group outline follows stack vertical bounds');
+        assertNear(groupActor._groupOutline.width, geometry.previewWidth + 12 * view._themeScale, 'Group outline follows stack width');
+        assertNear(groupActor._groupOutline.height, geometry.previewHeight + 12 * view._themeScale, 'Group outline follows stack height');
         console.log('PASS: group icons paint above stacked previews and group outlines follow stack bounds');
-        await testRoundedPixels(view);
+        for (const {clone} of view._cloneEntries)
+            assert(!clone.clip_to_allocation && !clone.has_effects(), 'Previews preserve native shadows and corners');
         await testInitialLabels(view);
         await testTitleNotification(view);
         await testLabel(view, childIndex);
@@ -891,14 +839,14 @@ export async function run() {
         console.log('PASS: set_hover adds no independent outline; hovered preview rebuild/destroy is safe');
 
         const pointerWorkArea = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
-        view = new SwitcherView(targets, null, () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         Main.uiGroup.add_child(view);
         view.build();
         assertWorkArea(view, pointerWorkArea);
         console.log(`PASS: pointer work area and backdrop with and without a starting window (${Main.layoutManager.monitors.length} monitor(s))`);
         view.destroy();
         view = null;
-        view = new SwitcherView(targets, startingWindow, () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         view.style = 'font-size: 64pt;';
         Main.uiGroup.add_child(view);
         view.build();

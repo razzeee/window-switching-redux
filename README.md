@@ -20,8 +20,8 @@ The switcher shows targets in this order:
    window outside the recent four.
 
 Each window appears once. Application groups contain only windows outside the
-recent four, and groups are ordered by their newest remaining member. Activating
-a group focuses that member. Enter the group to choose a different one.
+recent four, and groups are ordered by their newest remaining member. Releasing
+the switching modifier on a collapsed group focuses that member.
 
 All top-level targets share a centered grid. Groups use compact stacks; previews
 preserve aspect ratio and small windows can scale up. App icons use the same
@@ -29,8 +29,11 @@ preserve aspect ratio and small windows can scale up. App icons use the same
 their original desktop painting is suppressed, then return on dismissal.
 
 Entering a group arranges its windows in overview-style rows over the dimmed
-grid. Each window shows its app icon and title; the outline marks the selected
-window. Click the dimmed background or press Up to return to the group.
+grid. Each window shows its app icon; only the selected window shows its title.
+Previews retain their native shadows. The focus outline sits 4 logical pixels
+outside the window frame, or outside all member frames for a collapsed stack.
+The selected window has an Overview-style close button unless it cannot close
+or has an attached dialog. Click the dimmed background or press Esc to return to the stack.
 
 Window order stays fixed while the switcher is open, except that closed windows
 are removed. If an app is reduced to one window, its group becomes a direct target
@@ -74,16 +77,18 @@ accelerators. `Alt+Esc` is unchanged.
 |---|---|
 | Forward / backward switching shortcut | Move to the next / previous target |
 | Left / Right | Move backward / forward within the current scope, wrapping at either end |
-| Down or down-chevron | Enter the selected application group |
-| Up or click the dimmed background | Leave the group |
+| Enter, Space, or click a stack (including its chevron) | Open the group and select its top-left window |
+| Tab / Shift+Tab inside a group | Move forward / backward in displayed row order, wrapping at the ends |
+| Esc inside a group, or click the dimmed background | Return to the selected stack |
 | Move the pointer over a target | Select it without activating it |
-| Click or tap a target | Select and activate it |
+| Click or tap an individual window | Activate it |
+| Click × on the selected window | Request that window to close |
 | Release the switching modifier | Activate the selected target |
-| Enter or Space | Operate the focused chevron, otherwise activate the selected target |
-| Escape | Cancel switching |
+| Enter or Space on a window | Activate the window |
+| Esc at the top level | Cancel switching |
 
 Return, keypad Enter, and ISO Enter all work as confirmation keys. Configured
-switching shortcuts take precedence over navigation keys. A shortcut without a
+switching shortcuts take precedence except for Esc in either scope and Tab, Shift+Tab, Left and Right inside a group. A shortcut without a
 modifier leaves the switcher open until you confirm or cancel; there is no timeout.
 
 Keyboard and pointer share one selection. After hovering a target, keyboard
@@ -91,8 +96,8 @@ navigation continues from there. A stationary pointer does not steal selection
 when the switcher opens or animates, and moving onto empty space keeps the last
 selection.
 
-Hovering or clicking a preview in a collapsed group selects or activates the
-whole group. Enter it first to choose an individual window. Releasing a click or
+Hovering a preview in a collapsed group selects the whole group. Click it to
+choose an individual window. Releasing a click or
 touch outside the pressed control cancels that gesture without activation.
 
 ### Other Switcher Extensions

@@ -39,7 +39,7 @@ result and relevant journal excerpt for every failure.
 | Forward rebound to Alt+Left or Alt+Space | Repeated presses advance forward without reversing or committing | Not run |
 | Forward rebound to Alt+Menu or Alt+Shift+F10 | Repeated presses advance despite focused widget popup-menu handling | Not run |
 | Modifier-free switching shortcut | No automatic timeout; navigation stays open until explicit confirmation or cancellation | Not run |
-| Escape/Return/Space | Cancel or commit immediately | Not run |
+| Esc / Enter / Space | Esc leaves a group or cancels at top level; Enter and Space open a stack or activate a window | Not run |
 | Mouse/touch target activation | Chosen target activates once | Not run |
 | Click with small pointer movement inside target | Valid click still activates once | Not run |
 | Press target, drag or slide outside, release/lift | Gesture cancels without activating | Not run |
@@ -49,7 +49,7 @@ result and relevant journal excerpt for every failure.
 | Keyboard navigation with stationary pointer over another target | Keyboard selection remains; no independent hover outline appears | Not run |
 | Open, animate, or rebuild beneath a stationary pointer | Selection does not change due to crossing/hover events | Not run |
 | Move pointer onto empty space | Last selection remains | Not run |
-| Hover/click a collapsed grouped preview | Whole group is selected/activated; no automatic group entry | Not run |
+| Hover/click a collapsed grouped preview | Hover selects the stack; click opens it at the top-left member | Not run |
 | Hover an individual preview in an entered group | That window becomes the shared selection; keyboard continues from it | Not run |
 | Collapsed group with one grouped window | No down-chevron appears; the selected group label sits below the app icon without a gap for the arrow | Not run |
 | Collapsed group with two or more grouped windows | A clickable down-chevron appears below the app icon; the selected group label sits below the chevron | Not run |
@@ -58,8 +58,10 @@ result and relevant journal excerpt for every failure.
 | Accessible selection and scope | Selected target has key focus; background targets remain visible but inactive and unfocusable | Not run |
 | Accessible chevron focus and held confirmation | Focus alone preserves scope; Enter/Space operates the visible chevron once; holding the key does not activate a window | Not run |
 | Orca navigation and confirmation | Names, selected target and group context are announced; confirmation activates the announced destination | Not run |
-| Entered group window title | Every member shows its title, including when keyboard selection changes | Not run |
-| Leave group by Up or background click | Full frozen composition returns and the selected group title fades in near its destination | Not run |
+| Entered group window title | Only the selected member shows a title; moving selection does not move the previews | Not run |
+| Leave group by Esc or background click | Full frozen composition returns and the selected group title fades in near its destination | Not run |
+| Tab / Shift+Tab within a group | Move through the visible rows in order or reverse, wrapping at the ends | Not run |
+| Close button | Only the selected closable window without an attached dialog shows ×; clicking requests closure without activating the preview | Not run |
 | Left/Right traversal | Wraps backward/forward within the current navigation scope | Not run |
 | Entered group chrome | Each preview has an overlapping app icon; only the selected preview has a focus outline | Not run |
 | Reverse group transition | Geometry continues from its interpolated position without jumping | Not run |
@@ -72,8 +74,8 @@ result and relevant journal excerpt for every failure.
 | Client changes a title while open or animating | Its label and accessible name update without changing selection or interrupting animations | Not run |
 | Long title after repeated enter/leave and interrupted transitions | Title grows with the preview instead of retaining its previous width | Not run |
 | Rebuild or disable while pointer is over a grouped preview | No cross-actor hover callbacks or destroyed-actor errors; rebuild does not steal selection | Not run |
-| Window preview corners | Live previews remain clipped to the selection outline's 12px radius during every transition | Not run |
-| Preview corners at 100%, 200%, and fractional scale | Live previews and selection outlines keep the same circular 12px radius | Not run |
+| Window preview corners | Native corners, transparent edges and shadows remain visible through transitions | Not run |
+| Focus at 100%, 200%, and fractional scale | The inner border edge clears the visible frame (all rotated frames for a collapsed stack) by 4 logical pixels | Not run |
 | System modal while open or exiting | Session releases its grab; active presentation or detached exit animation is destroyed synchronously | Not run |
 | Lock/unlock | No stale actor or input capture remains | Not run |
 | Disable while open | UI and grab are synchronously destroyed | Not run |
@@ -138,7 +140,7 @@ These checks complement, rather than complete, the physical-desktop matrix:
 - Three real minimize/activate cycles verify that the exit preview destination
   matches the restored window's buffer rectangle, not its unminimize transform.
 - ATK focus on a collapsed grouped preview selects and focuses its app group
-  without entering it; Enter and modifier release activate the group's newest window.
+  without entering it; Enter opens the group and modifier release activates its newest window.
 - Real pointer clicks on the lower half of direct-window icons and selected
   titles activate their target; dragging outside cancels those clicks.
 - Resizing a real helper window during a modifier-free session updates the

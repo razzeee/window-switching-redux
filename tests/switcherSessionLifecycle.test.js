@@ -32,14 +32,14 @@ export class Widget {
     }
 }
 export class SwitcherView {
-    constructor(targets, startingWindow, activate, enter, leave, hover, focus) {
-        Object.assign(this, {targets, startingWindow, activate, enter, leave, hover, focus, destroyCount: 0, calls: []});
+    constructor(targets, {confirmTarget: activate, pointerMoved: hover, targetFocused: focus}) {
+        Object.assign(this, {targets, activate, hover, focus, destroyCount: 0, calls: []});
         state.view = this;
     }
     build() { this.calls.push(['build']); }
     setSelection(index) { this.calls.push(['selection', index]); state.calls.push('selection'); state.focus = {view: this, index}; }
     setTargets(targets) { this.targets = targets; this.calls.push(['targets', targets]); }
-    enterGroup(app) { this.calls.push(['enter', app]); }
+    enterGroup(app) { this.groupOrder = this.targets.flatMap((target, index) => target.kind === 'grouped-window' && target.application === app ? [index] : []); this.calls.push(['enter', app]); }
     leaveGroup() { this.calls.push(['leave']); }
     activateFocusedScopeButton() { return false; }
     setExitTarget(index) { this.calls.push(['exit', index]); }
@@ -91,11 +91,12 @@ function start(t, modifierMask = 0, modifiers = modifierMask) {
     Object.assign(state, {calls: [], activations: [], timers: new Map(), scheduled: 0, now: 0, grab: null, focus: null, onActivate: null});
     const pointer = [10, 20, modifiers];
     const globals = {get_pointer: () => pointer, get_current_time: () => 900,
-        stage: {width: 1920, height: 1080}, display: {get_keybinding_action: () => 0}};
+        stage: {width: 1920, height: 1080}, display: Object.assign(new Signals(), {get_keybinding_action: () => 0})};
+    const restore = [];
     for (const [key, value] of Object.entries(globals)) {
         const previous = Object.getOwnPropertyDescriptor(globalThis, key);
         globalThis[key] = value;
-        t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+        restore.push(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
     }
     const windows = [new Signals(), new Signals()];
     const targets = buildTraversal(windows.map(window => ({window, application: null, auxiliarySurfaces: []})), 4);
@@ -105,6 +106,7 @@ function start(t, modifierMask = 0, modifiers = modifierMask) {
     t.after(() => {
         if (!session.destroyCount) session.destroy();
         if (!state.view.destroyCount) state.view.destroy();
+        restore.forEach(callback => callback());
     });
     session.start();
     return {session, view: state.view, windows, pointer, finished};
@@ -119,6 +121,7 @@ for (const entered of [false, true]) {
             const {session, view, windows} = start(t);
             const application = {};
             session._targets = buildTraversal(windows.map(window => ({window, application, auxiliarySurfaces: []})), 0);
+            view.setTargets(session._targets);
             session._selectedIndex = 0;
             if (entered)
                 session._enterGroup(application);
@@ -140,6 +143,7 @@ for (const synchronous of [false, true]) {
         const {session, view, windows} = fixture;
         const application = {};
         session._targets = buildTraversal(windows.map(window => ({window, application, auxiliarySurfaces: []})), 0);
+        view.setTargets(session._targets);
         session._enterGroup(application);
         const destroy = t.mock.method(session, 'destroy');
         let callbacks = 0;
@@ -161,7 +165,6 @@ for (const synchronous of [false, true]) {
         assert.equal(callbacks, 1);
         assert.equal(destroy.mock.callCount(), 1);
         assert.equal(session._enteredApplication, null);
-        assert.equal(session._startingWindow, null);
         assert.deepEqual(session._targets, []);
         assert.equal(session._pointerPosition, null);
         assert.deepEqual(state.calls.slice(-2), ['finished', 'native-destroy']);
@@ -293,3 +296,15 @@ for (const trigger of ['last window removed', 'destroy']) {
         cleaned(fixture);
     });
 }
+
+
+test('a close request that keeps its window hands input to the client', t => {
+    const {session, windows} = start(t);
+    const index = session._selectedIndex;
+    windows[index].delete = () => {};
+    session._requestClose(index);
+    assert.notEqual(state.grab, null);
+    elapse(1000);
+    assert.equal(state.grab, null);
+    assert.deepEqual(state.activations, [[windows[index], 900]]);
+});

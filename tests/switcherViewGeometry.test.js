@@ -105,11 +105,9 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         Atk: {Role: {MENU_ITEM: 'menu-item'}, StateType: {EXPANDED: 'expanded'}},
         Pango: {EllipsizeMode: {END: 'end'}},
         global: {stage, display, compositor: {get_laters: () => laters}},
-        Meta: {LaterType: {BEFORE_REDRAW: 'before-redraw'}},
+        Meta: {prefs_get_button_layout: () => ({left_buttons: []}), ButtonFunction: {CLOSE: 1}, LaterType: {BEFORE_REDRAW: 'before-redraw'}},
         St: {Settings: {get: () => ({enable_animations: animations})}, Widget: Actor, Bin: Actor, Icon: Actor, Button: class extends Actor {}},
         Clutter: {Actor, Clone: Actor, BinLayout: class {}, AnimationMode: {EASE_OUT_QUAD: 0}},
-        RoundedClipEffect: class {},
-        PREVIEW_CORNER_RADIUS: 12,
         TRANSITION_TIME: 180,
         EXIT_TIME: 180,
     };
@@ -123,9 +121,9 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         .map(name => source.match(new RegExp(`function ${name}\\([^]*?\\n}`))[0]).join('\n');
     const methods = ['_createClones', '_queueGeometryRefresh', '_disconnectSourceGeometry', '_refreshGeometry',
         '_geometryFor', '_enteredLayout', '_applyComposition', '_setActorProperties', '_rebasePreview', 'beginExit', '_clearActors',
-        'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_measureTitleHeights', '_positionLabel', '_positionWindowIcon', '_positionGroupChrome',
+        'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_positionLabel', '_positionWindowIcon', '_positionGroupChrome',
         '_createUnavailableTarget', '_createIcon', 'enterGroup', 'leaveGroup', '_setLateFadeProperties',
-        '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowTitles', 'setTargets']
+        '_outlineRect', '_canClose', '_stopCloseCapabilityWatch', 'refreshCloseButton', '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowSignals', 'setTargets']
         .concat(['_syncDesktopStack', '_followDesktopStack', '_disconnectDesktopStack', '_restackPickerPreviews'])
         .map(name => source.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join('\n');
     const View = new Function(...Object.keys(dependencies), `${functions}\nreturn class extends Actor {${methods}};`)(...Object.values(dependencies));
@@ -134,9 +132,10 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
     dialog.parent = parent;
     const application = {create_icon_texture: () => new Actor()};
     const window = Object.assign(new Actor(), {
-        title: 'Old', get_title() { return this.title; },
+        title: 'Old', can_close: () => true, get_title() { return this.title; },
+        foreach_transient(callback) { if (dialog.parent !== null) callback({is_attached_dialog: () => true}); },
         showing_on_its_workspace: () => true,
-        get_compositor_private: () => parent, get_buffer_rect: () => parent.bufferRect,
+        get_compositor_private: () => parent, get_frame_rect: () => parent.frameRect ?? parent.bufferRect, get_buffer_rect: () => parent.bufferRect,
     });
     const record = {kind: 'direct-window', application,
         window,
@@ -149,8 +148,8 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
     unrelated.bufferRect = {x: 100, y: 100, width: 800, height: 600};
     unrelated.get_meta_window = () => ({get_buffer_rect: () => unrelated.bufferRect});
     const unrelatedRecord = {...record, auxiliarySurfaces: [], window: Object.assign(new Actor(), {
-        get_title: () => 'Old', showing_on_its_workspace: () => true,
-        get_compositor_private: () => unrelated, get_buffer_rect: () => unrelated.bufferRect,
+        can_close: () => true, foreach_transient() {}, get_title: () => 'Old', showing_on_its_workspace: () => true,
+        get_compositor_private: () => unrelated, get_frame_rect: () => unrelated.bufferRect, get_buffer_rect: () => unrelated.bufferRect,
     })};
     const targets = entered
         ? [unrelatedRecord, {kind: 'app-group', application, windows: [record]}, {...record, kind: 'grouped-window'}]
@@ -166,12 +165,14 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         return actor;
     });
     const view = Object.assign(new View(), {
+        _wmSettings: Object.assign(new Actor(), {get_string() { return ':close'; }}), _buttonLayoutSignal: 0,
         _themeContext: theme, _themeScale: themeScale, _themeSignalId: 0, _desktopStackSignalId: 0,
-        _windowTitleSignals: new Map(),
+        _windowSignals: new Map(),
         _pendingTitleLabels: new Set(), _titleLaterId: 0,
         _targets: targets, _targetActors: targetActors, _cloneEntries: [], _sourceGeometrySignals: new Map(), _geometryLaterId: 0,
         _selectedIndex: entered ? 2 : 0, _enteredApplication: entered ? application : null, _entranceTargetIndex: -1,
-        _exitTargetIndex: null, _clickActions: [], _chromeActors: [], _workArea: {x: 0, y: 0, width: 1920, height: 1080},
+        _exitTargetIndex: null, _clickActions: [], _closeCapabilityTimer: 0, _chromeActors: [], _workArea: {x: 0, y: 0, width: 1920, height: 1080},
+        _excludeButton() {},
         _connectActivation(actor) { actor._clickGesture = {set_enabled() {}}; },
         _overviewSlots(windows, area) {
             return windows.map(member => {
@@ -193,7 +194,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
     });
     const Presentation = new Function('Clutter', 'GObject', `${presentationSource.replace(/^import .*;$/gm, '').replace('export class', 'class')}; return SwitcherPresentation;`)(
         {Actor, Clone: Actor, Effect: class {}, BinLayout: class {}}, {registerClass: klass => klass});
-    view._presentation = new Presentation(() => ({}), (source, entry) => {
+    view._presentation = new Presentation((source, entry) => {
         entry.targetActor._previewActors = entry.targetActor._previewActors.filter(actor => actor !== entry.clone);
         const signals = view._sourceGeometrySignals.get(source);
         if (signals) {
@@ -229,6 +230,35 @@ function presented(entry) {
 }
 
 function near(actual, expected) { assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`); }
+
+test('focus clears the parent frame rather than its shadow buffer or attached dialog', () => {
+    const {view, parent, dialog, flush} = fixture({themeScale: 2});
+    parent.frameRect = {x: 126, y: 112, width: 740, height: 542};
+    dialog.set_position(25, 80);
+    dialog.emit('notify::position');
+    flush();
+    const preview = presented(view._cloneEntries[0]);
+    const scale = preview.width / parent.width;
+    const actor = view._targetActors[0];
+    const outline = actor._selectionActor;
+    const outerGap = (4 + 2) * view._themeScale;
+    near(actor.x + outline.x, preview.x + 26 * scale - outerGap);
+    near(actor.y + outline.y, preview.y + 12 * scale - outerGap);
+    near(outline.width, 740 * scale + 2 * outerGap);
+    near(outline.height, 542 * scale + 2 * outerGap);
+    view.destroy();
+});
+
+test('frame changes inside an unchanged buffer reposition the focus outline', () => {
+    const {view, parent, record, flush} = fixture();
+    const outline = view._targetActors[0]._selectionActor;
+    const original = outline.width;
+    parent.frameRect = {...parent.bufferRect, width: parent.bufferRect.width - 40};
+    record.window.emit('size-changed');
+    flush();
+    assert.ok(outline.width < original);
+    view.destroy();
+});
 
 test('expanded members sit above the dimmer and collapse beneath the group icon', () => {
     const {view} = fixture({entered: true});
@@ -272,7 +302,7 @@ test('title changes update grouped window names and remeasure labels without reb
         assert.equal(actor.accessible_name, 'Updated title');
         assert.equal(actor._selectionLabel.visible, true);
     }
-    assert.equal(record.window.signals.size, 1);
+    assert.equal(record.window.signals.size, 3);
     assert.equal(pending.size, 1);
     flush();
     for (const actor of actors) {
@@ -350,7 +380,7 @@ test('target rebuild replaces title subscriptions and cancels pending title meas
     assert.equal(pending.size, 1);
     view.setTargets([record]);
     assert.equal(pending.size, 0);
-    assert.equal(record.window.signals.size, 1);
+    assert.equal(record.window.signals.size, 3);
     const replacement = view._targetActors[0];
     assert.notEqual(replacement, obsolete);
     assert.equal(replacement._selectionLabel.text, 'Before rebuild');
@@ -719,8 +749,7 @@ for (const entered of [false, true]) {
         assert.equal(view._themeScale, 2);
         assert.notDeepEqual(view._fullLayout, oldLayout);
         const bounds = () => ({width: parent.width, height: parent.height});
-        const heights = {window: 40, app: entered ? 40 : 0};
-        assert.deepEqual(view._fullLayout, layout.calculateFullLayout(view._targets, view._workArea, bounds, heights, 2));
+        assert.deepEqual(view._fullLayout, layout.calculateFullLayout(view._targets, view._workArea, bounds, 2));
         const index = entered ? 2 : 0;
         const expected = entered
             ? view._enteredLayout(application)
@@ -740,8 +769,8 @@ for (const entered of [false, true]) {
         theme.fontHeight = 160;
         theme.emit('changed');
         flush();
-        assert.notDeepEqual(view._fullLayout, beforeFont.full, 'font-only changes update full layout');
-        assert.notDeepEqual([actor.y, actor._selectionLabel.scale_y], beforeFont.geometry, 'font-only changes update visible geometry');
+        assert.deepEqual(view._fullLayout, beforeFont.full, 'titles do not reserve grid space');
+        assert.deepEqual([actor.y, actor._selectionLabel.scale_y], beforeFont.geometry);
         assert.equal(actor._selectionLabel.height, 320);
         assert.equal(view._selectedIndex, index);
         assert.equal(view._enteredApplication, entered ? application : null);

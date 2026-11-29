@@ -12,6 +12,7 @@ const keys = ['Escape', 'Return', 'KP_Enter', 'ISO_Enter', 'space', 'Down', 'Up'
 const Clutter = {
     EVENT_STOP: true,
     EVENT_PROPAGATE: false,
+    ModifierType: {SHIFT_MASK: 1},
     EventFlags: {FLAG_SYNTHETIC: 1, FLAG_REPEATED: 4},
     EventType: {KEY_PRESS: 1, KEY_RELEASE: 2, MOTION: 3, BUTTON_PRESS: 4, TOUCH_BEGIN: 5},
     ...Object.fromEntries(keys.map(key => [`KEY_${key}`, key])),
@@ -71,6 +72,7 @@ function createSession(t, action = Meta.KeyBindingAction.NONE) {
         _lastDirection: 1,
         _grab: {},
         _view: {
+            get groupOrder() { return getGroupIndices(session._targets, application).toReversed(); },
             activateFocusedScopeButton: () => false,
             setSelection: index => selections.push(index),
             enterGroup: app => groupChanges.push(app),
@@ -131,22 +133,30 @@ for (const [action, direction, state] of [
                     session._enterGroup();
                 selections.length = 0;
                 groupChanges.length = 0;
+                if (key === 'Escape') {
+                    press(session, key, state);
+                    assert.deepEqual(finishes, entered ? [] : [[false, false, 1234]]);
+                    assert.deepEqual(groupChanges, entered ? [null] : []);
+                    return;
+                }
                 const scope = entered
-                    ? getGroupIndices(session._targets, application)
+                    ? session._view.groupOrder
                     : getTopLevelIndices(session._targets);
                 const position = scope.indexOf(session._selectedIndex);
-                const expectedIndex = scope[(position + direction + scope.length) % scope.length];
+                const visual = entered && ['Right', 'Left', 'Tab'].includes(key);
+                const step = visual ? (key === 'Left' || (key === 'Tab' && (state & 1)) ? -1 : 1) : direction;
+                const expectedIndex = scope[(position + step + scope.length) % scope.length];
 
                 press(session, key, state);
 
                 assert.equal(session._selectedIndex, expectedIndex);
-                assert.equal(session._lastDirection, direction);
+                assert.equal(session._lastDirection, step);
                 assert.equal(session._enteredApplication, entered ? application : null);
                 assert.deepEqual(selections, [expectedIndex]);
                 assert.deepEqual(groupChanges, []);
                 assert.deepEqual(finishes, []);
-                assert.deepEqual(lookups, [[42, state]]);
-                const repeatedIndex = scope[(position + 2 * direction + scope.length * 2) % scope.length];
+                assert.deepEqual(lookups, visual ? [] : [[42, state]]);
+                const repeatedIndex = scope[(position + 2 * step + scope.length * 2) % scope.length];
                 press(session, key, state, Clutter.EventFlags.FLAG_REPEATED);
                 assert.equal(session._selectedIndex, repeatedIndex, 'switching bindings continue to autorepeat');
                 assert.deepEqual(selections, [expectedIndex, repeatedIndex]);
@@ -200,25 +210,32 @@ for (const key of ['Return', 'KP_Enter', 'ISO_Enter', 'space']) {
             assert.deepEqual(finishes, [], 'autorepeat must not activate the newly focused window');
             assert.equal(session._selectedIndex, selected);
             press(session, key);
-            assert.deepEqual(finishes, [[true, false, 1234]], 'a second physical press still confirms');
+            if (entered)
+                assert.equal(session._enteredApplication, application, 'the selected group opens again');
+            else
+                assert.deepEqual(finishes, [[true, false, 1234]], 'a second physical press still confirms');
         });
     }
 }
 
-test('unbound arrows enter, navigate within, and leave a group', t => {
+test('Enter opens at the visual start; Tab follows visual order and Escape leaves', t => {
     const {session, application, finishes, groupChanges} = createSession(t);
     const groupIndex = session._targets.findIndex(target => target.kind === 'app-group');
-    const indices = getGroupIndices(session._targets, application);
+    const indices = session._view.groupOrder;
     session._selectedIndex = groupIndex;
 
     press(session, 'Down');
+    assert.equal(session._enteredApplication, null);
+    press(session, 'Return');
     assert.equal(session._enteredApplication, application);
     assert.equal(session._selectedIndex, indices[0]);
-    press(session, 'Left');
+    press(session, 'Tab', 1);
     assert.equal(session._selectedIndex, indices.at(-1));
-    press(session, 'Right');
+    press(session, 'Tab');
     assert.equal(session._selectedIndex, indices[0]);
     press(session, 'Up');
+    assert.equal(session._enteredApplication, application);
+    press(session, 'Escape');
     assert.equal(session._enteredApplication, null);
     assert.equal(session._selectedIndex, groupIndex);
     press(session, 'Right');
@@ -264,7 +281,7 @@ for (const entered of [false, true]) {
                 direction === 1 ? Meta.KeyBindingAction.SWITCH_APPLICATIONS : Meta.KeyBindingAction.SWITCH_APPLICATIONS_BACKWARD);
             if (entered)
                 session._enterGroup(application);
-            const scope = entered ? getGroupIndices(session._targets, application) : getTopLevelIndices(session._targets);
+            const scope = entered ? session._view.groupOrder : getTopLevelIndices(session._targets);
             const hovered = direction === 1 ? scope.at(-1) : scope[0];
             session._selectedIndex = direction === 1 ? scope[0] : scope.at(-1);
             selections.length = 0;
@@ -283,22 +300,24 @@ for (const entered of [false, true]) {
 }
 
 for (const activate of [false, true]) {
-    test(`every collapsed child selects its group without expanding, activate ${activate}`, t => {
+    test(`collapsed child targets its group, activate ${activate}`, t => {
         const {session, application, selections, groupChanges, finishes} = createSession(t);
         const group = session._targets.findIndex(target => target.kind === 'app-group');
         for (const index of getGroupIndices(session._targets, application)) {
+            session._enteredApplication = null;
+            groupChanges.length = 0;
             session._selectedIndex = 0;
             selections.length = 0;
             finishes.length = 0;
             if (activate)
-                session._activateIndex(index, 4321);
+                session._confirmIndex(index, 4321);
             else
                 motion(session, index, [30 + index, 40]);
-            assert.equal(session._selectedIndex, group);
-            assert.equal(session._enteredApplication, null);
-            assert.deepEqual(selections, [group]);
-            assert.deepEqual(groupChanges, []);
-            assert.deepEqual(finishes, activate ? [[true, false, 4321]] : []);
+            assert.equal(session._selectedIndex, activate ? session._view.groupOrder[0] : group);
+            assert.equal(session._enteredApplication, activate ? application : null);
+            assert.deepEqual(selections, activate ? [group, session._selectedIndex] : [group]);
+            assert.deepEqual(groupChanges, activate ? [application] : []);
+            assert.deepEqual(finishes, []);
         }
     });
 }
@@ -334,9 +353,9 @@ for (const operation of ['advance', 'enter', 'leave']) {
         else if (operation === 'enter')
             session._enterGroup(application);
         else
-            press(session, 'Up');
+            press(session, 'Escape');
         const selected = session._selectedIndex;
-        const scope = session._enteredApplication ? getGroupIndices(session._targets, application) : getTopLevelIndices(session._targets);
+        const scope = session._enteredApplication ? session._view.groupOrder : getTopLevelIndices(session._targets);
         const other = scope.find(index => index !== selected);
         selections.length = 0;
         assert.deepEqual(session._pointerPosition, [80, 90]);
@@ -386,7 +405,7 @@ for (const activate of [false, true]) {
             target.kind === 'grouped-window' && target.application === application ? [] : [index]);
         for (const index of [-2, ...hidden, session._targets.length]) {
             if (activate)
-                session._activateIndex(index, 4321);
+                session._confirmIndex(index, 4321);
             else
                 motion(session, index, [50 + index, 60]);
             assert.equal(session._selectedIndex, selected);
@@ -425,9 +444,14 @@ for (const entered of [false, true]) {
                 pointer[2] = 0;
                 assert.equal(session.vfunc_key_release_event({get_time: () => 1234}), Clutter.EVENT_STOP);
             } else {
-                session._activateIndex(child, 1234);
+                session._confirmIndex(child, 1234);
             }
 
+            if (!entered && trigger !== 'release') {
+                assert.equal(session._enteredApplication, application);
+                assert.deepEqual(activations, []);
+                return;
+            }
             assert.deepEqual(activations, [[expectedWindow, 1234]]);
             assert.deepEqual(exits, [selected]);
             assert.deepEqual(completed, [[session, view]]);
@@ -436,7 +460,7 @@ for (const entered of [false, true]) {
             const previousSelections = [...selections];
             motion(session, child);
             motion(session, -1);
-            session._activateIndex(child, 5678);
+            session._confirmIndex(child, 5678);
             session.advance(1);
             session._finish(true);
             assert.equal(session._pointerPosition, null);

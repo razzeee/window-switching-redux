@@ -47,11 +47,11 @@ is skipped on forward invocation but remains reachable by wrapping around.
 **Switcher target**:
 A selectable destination in the switcher. A target is a direct window target,
 an app group target, or a grouped window target. Each window belongs to either
-an individual target or a group. A group target activates its newest member.
+an individual target or a group. Releasing the switching modifier on a group activates its newest member; confirming the group opens it.
 _Avoid_: Item, entry
 
 **Selection**:
-The single highlighted target that will be activated on confirmation. Keyboard
+The single highlighted target. Confirming a window activates it; confirming a group opens it. Keyboard
 navigation and pointer movement update the same selection. The next keyboard
 move continues from the pointer-selected target. A stationary pointer does not
 change selection when the presentation moves beneath it.
@@ -70,6 +70,6 @@ but cannot receive selection or activation until the group is left.
 The circular order within a navigation scope. At the top level, recent windows
 in most-recently-used order are followed by older single-window application and
 unassociated windows in that same order, then eligible applications in the order
-of each group's newest remaining window. Within an entered group, windows follow app-local
-most-recently-used order. Reverse traversal is the inverse within each scope.
+of each group's newest remaining window. Within an entered group, windows follow
+the displayed rows from top left to bottom right. Reverse traversal is the inverse within each scope.
 _Avoid_: Tab order, focus order

@@ -56,20 +56,34 @@ function fit(bounds, cell, clearance, themeScale, stack = false) {
     };
 }
 
-function groupChrome(cell, previewHeight, themeScale, titleHeight) {
+export function rectInPreview(bounds, geometry, rect = bounds.frame) {
+    if (!rect)
+        return {x: 0, y: 0, width: geometry.width, height: geometry.height};
+    const scale = Math.min(geometry.width / bounds.width, geometry.height / bounds.height);
+    return {x: (rect.x - bounds.x) * scale, y: (rect.y - bounds.y) * scale,
+        width: rect.width * scale, height: rect.height * scale};
+}
+
+export function previewPointOnStage(geometry, x, y) {
+    const angle = geometry.rotation * Math.PI / 180;
+    return {x: geometry.x + x * Math.cos(angle) - y * Math.sin(angle),
+        y: geometry.y + x * Math.sin(angle) + y * Math.cos(angle)};
+}
+
+function groupChrome(cell, previewHeight, themeScale) {
     const iconSize = ICON_SIZE * themeScale;
     const iconY = previewHeight - iconSize / 2;
     return {
         x: cell.x, y: cell.y, width: cell.width,
-        height: iconY + iconSize + (CHEVRON_SIZE + 24) * themeScale + titleHeight,
+        height: iconY + iconSize + (CHEVRON_SIZE + 24) * themeScale,
         previewHeight, previewWidth: cell.width, previewX: 0, previewY: 0,
         iconSize, iconX: (cell.width - iconSize) / 2, iconY, chromeScale: 1, rotation: 0,
     };
 }
 
-export function calculateFullLayout(targets, workArea, getBounds, titleHeights, themeScale = 1) {
+export function calculateFullLayout(targets, workArea, getBounds, themeScale = 1) {
     const area = inset(workArea, Math.min(MARGIN * themeScale, workArea.width / 8, workArea.height / 8));
-    const clearance = (ICON_SIZE / 2 + CHEVRON_SIZE + 24) * themeScale + Math.max(titleHeights.app, titleHeights.window);
+    const clearance = (ICON_SIZE / 2 + CHEVRON_SIZE + 24) * themeScale;
     const topLevel = targets.flatMap((target, index) => target.kind === 'grouped-window' ? [] : [index]);
     const cells = grid(topLevel, area, clearance, themeScale);
     const geometries = new Map();
@@ -84,7 +98,7 @@ export function calculateFullLayout(targets, workArea, getBounds, titleHeights, 
         const children = targets.flatMap((child, childIndex) =>
             child.kind === 'grouped-window' && child.application === target.application ? [{target: child, index: childIndex}] : []);
         const previewHeight = Math.max(1, cell.height - clearance);
-        geometries.set(index, groupChrome(cell, previewHeight, themeScale, titleHeights.app));
+        geometries.set(index, groupChrome(cell, previewHeight, themeScale));
         children.forEach((child, depth) => {
             const geometry = fit(getBounds(child.target), cell, clearance, themeScale, true);
             const offset = Math.min(10 * themeScale, cell.width * 0.03, previewHeight * 0.03);
@@ -95,26 +109,18 @@ export function calculateFullLayout(targets, workArea, getBounds, titleHeights, 
             geometries.set(child.index, geometry);
         });
         if (children.length > 0) {
-            const rectangles = children.map(child => {
+            const corners = children.flatMap(child => {
                 const geometry = geometries.get(child.index);
-                const angle = geometry.rotation * Math.PI / 180;
-                const dx = geometry.width * Math.cos(angle);
-                const dy = geometry.width * Math.sin(angle);
-                const ex = -geometry.height * Math.sin(angle);
-                const ey = geometry.height * Math.cos(angle);
-                return {
-                    x: geometry.x + Math.min(0, dx) + Math.min(0, ex),
-                    y: geometry.y + Math.min(0, dy) + Math.min(0, ey),
-                    width: Math.abs(dx) + Math.abs(ex), height: Math.abs(dy) + Math.abs(ey),
-                };
+                const frame = rectInPreview(getBounds(child.target), geometry);
+                return [frame.x, frame.x + frame.width].flatMap(x => [frame.y, frame.y + frame.height].map(y => previewPointOnStage(geometry, x, y)));
             });
-            const x = Math.min(...rectangles.map(rect => rect.x));
-            const y = Math.min(...rectangles.map(rect => rect.y));
+            const x = Math.min(...corners.map(point => point.x));
+            const y = Math.min(...corners.map(point => point.y));
             Object.assign(geometries.get(index), {
                 previewX: x - cell.x,
                 previewY: y - cell.y,
-                previewWidth: Math.max(...rectangles.map(rect => rect.x + rect.width)) - x,
-                previewHeight: Math.max(...rectangles.map(rect => rect.y + rect.height)) - y,
+                previewWidth: Math.max(...corners.map(point => point.x)) - x,
+                previewHeight: Math.max(...corners.map(point => point.y)) - y,
             });
         }
         groups.push({target, index, children});
@@ -122,13 +128,13 @@ export function calculateFullLayout(targets, workArea, getBounds, titleHeights, 
     return {geometries, groups, cells};
 }
 
-export function calculateEnteredLayout(targets, application, workArea, getBounds, titleHeights, themeScale, overviewSlots) {
+export function calculateEnteredLayout(targets, application, workArea, getBounds, themeScale, overviewSlots) {
     const groupIndex = targets.findIndex(target => target.kind === 'app-group' && target.application === application);
     if (groupIndex < 0)
         return null;
 
     const area = inset(workArea, workArea.width * 0.16, workArea.height * 0.14);
-    const clearance = (ICON_SIZE / 2 + 8) * themeScale + titleHeights.window;
+    const clearance = (ICON_SIZE / 2 + 8) * themeScale;
     area.height = Math.max(1, area.height - clearance);
     const windows = targets.flatMap((target, index) => {
         if (target.kind !== 'grouped-window' || target.application !== application)
