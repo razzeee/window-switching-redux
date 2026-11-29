@@ -15,9 +15,8 @@ class CloneOnlyEffect extends Clutter.Effect {
 });
 
 export class SwitcherPresentation {
-    constructor(createClipEffect, sourceDestroyed) {
+    constructor(sourceDestroyed) {
         this._entries = new Map();
-        this._createClipEffect = createClipEffect;
         this._sourceDestroyed = sourceDestroyed;
     }
 
@@ -28,9 +27,8 @@ export class SwitcherPresentation {
         const source = surface.get_compositor_private();
         if (source === null)
             return null;
-        const preview = new Clutter.Actor({clip_to_allocation: true, layout_manager: new Clutter.BinLayout()});
+        const preview = new Clutter.Actor({layout_manager: new Clutter.BinLayout()});
         preview.add_child(new Clutter.Clone({source, x_expand: true, y_expand: true}));
-        preview.add_effect(this._createClipEffect());
         preview.set_size(baseWidth, baseHeight);
         const effect = new CloneOnlyEffect();
         source.add_effect(effect);
@@ -75,7 +73,6 @@ export class SwitcherPresentation {
         for (const entry of this._entries.values())
             this._release(entry);
         this._entries.clear();
-        this._createClipEffect = null;
         this._sourceDestroyed = null;
     }
 }

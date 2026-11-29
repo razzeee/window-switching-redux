@@ -39,7 +39,7 @@ export class SwitcherView {
     build() { this.calls.push(['build']); }
     setSelection(index) { this.calls.push(['selection', index]); state.calls.push('selection'); state.focus = {view: this, index}; }
     setTargets(targets) { this.targets = targets; this.calls.push(['targets', targets]); }
-    enterGroup(app) { this.calls.push(['enter', app]); }
+    enterGroup(app) { this.groupOrder = this.parent._targets.flatMap((target, index) => target.kind === 'grouped-window' && target.application === app ? [index] : []); this.calls.push(['enter', app]); }
     leaveGroup() { this.calls.push(['leave']); }
     activateFocusedScopeButton() { return false; }
     setExitTarget(index) { this.calls.push(['exit', index]); }

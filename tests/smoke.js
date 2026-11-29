@@ -4,7 +4,6 @@
 
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
-import Cogl from 'gi://Cogl';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
@@ -254,14 +253,10 @@ async function testEnlargedTitles(view, groupIndex) {
             assert([x, y, width, height].every(Number.isFinite), `Painted title bounds must be finite: ${diagnostic}`);
             assert(x >= area.x - 1 && x + width <= area.x + area.width + 1 &&
                 y >= area.y - 1 && y + height <= area.y + area.height + 1, `Enlarged title stays within work area: ${diagnostic}`);
-            const nextRowTop = Math.min(Infinity, ...windows.map(next => view._targetActors[next])
-                .filter(next => next.y > actor.y + actor.height + 1).map(next => next.y));
-            assert(y + height <= nextRowTop + 1, `Enlarged title stays above next row at ${nextRowTop}: ${diagnostic}`);
-            if (index === groupIndex)
-                assert(y + height <= actor.y + actor.height + 1, 'Enlarged application title stays within group');
+            assert(view._targetActors.filter(target => target._selectionLabel.mapped).length === 1, 'Only the selected title is mapped');
             if (entered) {
                 for (const member of windows.map(i => view._targetActors[i]))
-                    assert(member._selectionLabel.mapped && member._windowIcon.mapped, 'Every member retains its own icon and title during traversal');
+                    assert(member._windowIcon.mapped, 'Every member retains its own icon during traversal');
                 assert(!view._targetActors[groupIndex]._iconBin.mapped, 'Entered group has no shared footer icon');
             }
         }
@@ -344,69 +339,6 @@ function assertSelection(view, index, message, selectionActor = view._targetActo
     visit(view);
     assert(styled.length === 1 && styled[0] === selectionActor,
         `${message}: exactly one selected-style actor at index ${index}`);
-}
-
-async function testRoundedPixels(view) {
-    const Effect = view._cloneEntries[0].clone.get_effects()[0].constructor;
-    assert(view._cloneEntries[0].clone.get_effects()[0] instanceof Clutter.ShaderEffect,
-        'Rounded previews use the GNOME 51 shader effect');
-    const background = new Clutter.Actor({
-        x: 100, y: 100, width: 160, height: 160,
-        background_color: new Cogl.Color({red: 0, green: 0, blue: 255, alpha: 255}),
-    });
-    const preview = new Clutter.Actor({x: 20, y: 20, width: 100, height: 100});
-    const source = new Clutter.Actor({width: 100, height: 100});
-    preview.add_child(source);
-    preview.add_effect(new Effect(12));
-    background.add_child(preview);
-    Main.uiGroup.add_child(background);
-    // Shell 50 shell-screenshot.c captures stage pixels without the cursor.
-    const pixel = async (x, y) => {
-        const screenshot = new Shell.Screenshot();
-        const result = await new Promise(resolve => screenshot.pick_color(x, y, (_object, result) => resolve(result)));
-        const [ok, color] = screenshot.pick_color_finish(result);
-        assert(ok, 'Pixel capture succeeds');
-        return [color.red, color.green, color.blue];
-    };
-    try {
-        for (const [alpha, opacity, size] of [[255, 255, 100], [128, 255, 120], [255, 128, 100], [128, 128, 110]]) {
-            // Resizing replaces the offscreen pipeline; the shader must still clip it.
-            preview.set_size(size, size);
-            source.set_size(size, size);
-            source.background_color = new Cogl.Color({red: 255, green: 0, blue: 0, alpha});
-            preview.opacity = opacity;
-            await new Promise(resolve => {
-                const signal = global.stage.connect('after-paint', () => {
-                    global.stage.disconnect(signal);
-                    resolve();
-                });
-                global.stage.queue_redraw();
-            });
-            const center = await pixel(170, 170);
-            const expectedRed = alpha * opacity / 255;
-            assert(Math.abs(center[0] - expectedRed) <= 2 && center[1] === 0 && Math.abs(center[2] - (255 - expectedRed)) <= 2,
-                `Premultiplied center alpha=${alpha} opacity=${opacity}: expected red ${expectedRed}, got ${center}`);
-            const corner = await pixel(120, 120);
-            assert(corner[0] === 0 && corner[2] === 255, `Clipped corner preserves background: ${corner}`);
-            // A partially covered red edge over blue must conserve red + blue.
-            // This catches coverage being multiplied into RGB a second time by blending.
-            const radius = 12 * St.ThemeContext.get_for_stage(global.stage).scale_factor;
-            const edgeX = Math.round(radius * (1 - 1 / Math.sqrt(2)));
-            let partial = false;
-            for (let y = edgeX - 2; y <= edgeX + 2; y++) {
-                const edge = await pixel(120 + edgeX, 120 + y);
-                if (edge[2] > 255 - expectedRed + 4 && edge[2] < 251) {
-                    partial = true;
-                    assert(Math.abs(edge[0] + edge[2] - 255) <= 2 && edge[1] === 0,
-                        `Rounded edge alpha=${alpha} opacity=${opacity} preserves coverage: ${edge}`);
-                }
-            }
-            assert(partial, 'Fixture samples a partially covered rounded edge');
-            console.log(`PASS: rounded pixels size=${size} alpha=${alpha} opacity=${opacity}, center=${center}, clipped corner and antialiased edge`);
-        }
-    } finally {
-        background.destroy();
-    }
 }
 
 async function testPreviewMapping(view, application) {
@@ -572,8 +504,8 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         }
         await motion(x + 2, y);
         check(groupIndex, 'Real motion restores pointer selection');
-        await key(Clutter.KEY_Down);
-        check(childIndex, 'Enter group keeps keyboard selection with stationary pointer');
+        await key(Clutter.KEY_Return);
+        check(session._view.groupOrder[0], 'Enter group keeps keyboard selection with stationary pointer');
         for (const [index, target] of targets.entries()) {
             if (target.kind === 'direct-window' || target.application !== targets[groupIndex].application) {
                 const actor = session._view._targetActors[index];
@@ -591,7 +523,7 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         assert(otherChild >= 0, 'Entered group has another window');
         await pointAt(otherChild);
         check(otherChild, 'Real pointer selects individual entered window');
-        await key(Clutter.KEY_Up);
+        await key(Clutter.KEY_Escape);
         check(groupIndex, 'Leave group keeps keyboard selection with stationary pointer');
         assert(session._view._cloneEntries.every(entry => entry.clone.mapped && entry.clone.get_children().every(clone => clone.mapped)),
             'Leaving group remaps preview siblings and their Clutter.Clones');
@@ -794,9 +726,11 @@ async function testScopeButtonConfirmation(SwitcherSession, targets, startingWin
                 assert(scopeButton.get_accessible().grab_focus(), 'ATK can request even a hidden actor');
                 assert(global.stage.get_key_focus() === view._targetActors[session._selectedIndex], 'Hidden scope button focus normalizes to selected target');
             }
-            const expected = targets[groupIndex].windows[0].window;
             await key(symbol);
-            assert(session === null && Main.modalCount === modalCount, 'Target confirmation finishes after leaving group');
+            assert(session._enteredApplication === application, 'Confirming the selected stack opens it again');
+            const expected = targets[view.groupOrder[0]].window;
+            await key(symbol);
+            assert(session === null && Main.modalCount === modalCount, 'Confirming the individual window finishes the session');
             assert(global.display.focus_window === expected, 'Every confirmation key activates the selected target');
         }
         console.log('PASS: real ATK scope button focus; virtual Return/KP_Enter/Space and captured ISO_Enter operate scope and targets with focus recovery');
@@ -861,12 +795,13 @@ export async function run() {
         }
         assert(children.indexOf(groupActor) > children.indexOf(groupActor._groupOutline), 'Group icon must paint above its outline');
         const geometry = view._fullLayout.geometries.get(groupIndex);
-        assertNear(groupActor._groupOutline.x, geometry.x + geometry.previewX, 'Group outline follows stack horizontal bounds');
-        assertNear(groupActor._groupOutline.y, geometry.y + geometry.previewY, 'Group outline follows stack vertical bounds');
-        assertNear(groupActor._groupOutline.width, geometry.previewWidth, 'Group outline follows stack width');
-        assertNear(groupActor._groupOutline.height, geometry.previewHeight, 'Group outline follows stack height');
+        assertNear(groupActor._groupOutline.x, geometry.x + geometry.previewX - 6 * view._themeScale, 'Group outline follows stack horizontal bounds');
+        assertNear(groupActor._groupOutline.y, geometry.y + geometry.previewY - 6 * view._themeScale, 'Group outline follows stack vertical bounds');
+        assertNear(groupActor._groupOutline.width, geometry.previewWidth + 12 * view._themeScale, 'Group outline follows stack width');
+        assertNear(groupActor._groupOutline.height, geometry.previewHeight + 12 * view._themeScale, 'Group outline follows stack height');
         console.log('PASS: group icons paint above stacked previews and group outlines follow stack bounds');
-        await testRoundedPixels(view);
+        for (const {clone} of view._cloneEntries)
+            assert(!clone.clip_to_allocation && !clone.has_effects(), 'Previews preserve native shadows and corners');
         await testInitialLabels(view);
         await testTitleNotification(view);
         await testLabel(view, childIndex);

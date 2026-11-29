@@ -64,7 +64,7 @@ test('accessible focus follows selection across collapsed and entered group scop
         actors[index]._returnButton = makeActor();
         actors[index]._returnButton.visible = actors[index]._returnButton.can_focus = false;
     }
-    const view = {...implementation, _targets: targets, _targetActors: actors,
+    const view = {...implementation, set_child_above_sibling() {}, _targets: targets, _targetActors: actors,
         _selectedIndex: -1, _enteredApplication: null, _clickActions: [],
         _build() {}, _themeContext: {connect() { return 1; }}};
     const session = {_grab: {}, _targets: targets, _selectedIndex: -1, _enteredApplication: null,
@@ -148,7 +148,7 @@ test('four narrow direct windows keep equal-sized centered icons without overlap
     const position = new Function('ICON_SIZE', `return ({${method}})._positionWindowIcon;`)(ICON_SIZE);
     const targets = Array.from({length: 4}, () => ({kind: 'direct-window'}));
     const {geometries} = calculateFullLayout(targets, {x: 0, y: 0, width: 1280, height: 720},
-        () => ({width: 200, height: 1200}), {window: 20, app: 20});
+        () => ({width: 200, height: 1200}));
     const icons = [...geometries.values()].map(geometry => {
         const actor = {_windowIcon: {}};
         position.call({_themeScale: 1, _setActorProperties: (icon, properties) => Object.assign(icon, properties)}, actor, geometry, false);
@@ -239,7 +239,7 @@ test('hidden label sizing applies style before querying unconstrained intrinsic 
             return [96, 96];
         },
     };
-    const view = {_setActorProperties: (actor, properties) => Object.assign(actor, properties)};
+    const view = {_workArea: {y: 0, height: 600}, _setActorProperties: (actor, properties) => Object.assign(actor, properties)};
     positionLabel.call(view, label, 80, 20, 1);
     assert.equal(label.width, 80);
     assert.equal(label.height, 96, 'saved explicit height is replaced by current styled height');
@@ -261,7 +261,7 @@ test('HiDPI icon factories keep logical icon sizes and scale only explicit chevr
     }
     const implementation = new Function('St', 'CHEVRON_SIZE', `return {${methods}};`)(
         {Icon, Button, ButtonMask: {ONE: 1}}, CHEVRON_SIZE);
-    const view = {...implementation, _themeScale: 2};
+    const view = {...implementation, set_child_above_sibling() {}, _themeScale: 2};
     const app = {create_icon_texture: size => new Icon({icon_size: size})};
     assert.equal(view._createIcon(app, 110).icon_size, 110);
     assert.equal(view._createIcon(null, 48).icon_size, 48);
@@ -271,26 +271,6 @@ test('HiDPI icon factories keep logical icon sizes and scale only explicit chevr
     assert.equal(chevron.width, 80);
     assert.equal(chevron.height, 64);
     assert.deepEqual(chevron.signal, {name: 'clicked', callback});
-});
-
-test('layout title heights come from styled labels including hidden application names', () => {
-    const method = viewSource.match(/    _measureTitleHeights\([^]*?\n    }/)[0];
-    const measure = new Function(`return ({${method}})._measureTitleHeights;`)();
-    const view = {
-        _targets: [{kind: 'direct-window'}, {kind: 'grouped-window'}, {kind: 'app-group'}],
-        _targetActors: [96, 128, 160].map(height => {
-            let styled = false;
-            return {_selectionLabel: {
-                ensure_style() { styled = true; },
-                vfunc_get_preferred_height(width) {
-                    assert.ok(styled);
-                    assert.equal(width, -1);
-                    return [height, height];
-                },
-            }};
-        }),
-    };
-    assert.deepEqual(measure.call(view), {window: 128, app: 160});
 });
 
 test('group transitions fade selected titles without replacing their geometry transition', () => {
@@ -311,7 +291,7 @@ test('group transitions fade selected titles without replacing their geometry tr
     assert.doesNotMatch(setSelection, /_selectionLabel\.opacity === 0/);
     assert.match(setSelection, /target\.kind === 'app-group'/);
     assert.match(setSelection, /isGroupTransitionTitle && geometryIsMoving/);
-    assert.match(setSelection, /this\._enteredApplication !== null/);
+    assert.match(setSelection, /previous\._selectionLabel\.visible = false/);
     assert.match(setSelection, /_setLateOpacity\([\s\S]*?selected\._selectionLabel/);
 });
 

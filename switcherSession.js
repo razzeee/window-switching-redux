@@ -44,6 +44,8 @@ class SwitcherSession extends St.Widget {
         this._grab = null;
         this._view = null;
         this._windowSignals = new Map();
+        this._closeRequests = new Set();
+        this._dialogSignal = 0;
         this._pointerPosition = global.get_pointer().slice(0, 2);
     }
 
@@ -58,7 +60,8 @@ class SwitcherSession extends St.Widget {
             application => this._enterGroup(application),
             () => this._leaveGroup(),
             (index, event) => this._onPointerMotion(index, event),
-            index => this._selectIndex(index));
+            index => this._selectIndex(index),
+            index => this._requestClose(index));
         this._startingWindow = null;
         this.add_child(this._view);
         this._view.build();
@@ -92,6 +95,11 @@ class SwitcherSession extends St.Widget {
     }
 
     _disconnectInput() {
+        if (this._dialogSignal !== 0) {
+            global.display.disconnect(this._dialogSignal);
+            this._dialogSignal = 0;
+        }
+        this._closeRequests.clear();
         if (this._grab !== null) {
             const grab = this._grab;
             this._grab = null;
@@ -110,7 +118,7 @@ class SwitcherSession extends St.Widget {
         this._lastDirection = direction;
         const indices = this._enteredApplication === null
             ? getTopLevelIndices(this._targets)
-            : getGroupIndices(this._targets, this._enteredApplication);
+            : this._view.groupOrder;
         this._selectedIndex = moveInScope(this._selectedIndex, direction, indices);
         this._view.setSelection(this._selectedIndex);
     }
@@ -124,13 +132,12 @@ class SwitcherSession extends St.Widget {
         if (target === undefined || target.kind !== 'app-group')
             return;
 
-        const indices = getGroupIndices(this._targets, target.application);
-        if (indices.length === 0)
+        if (target.windows.length === 0)
             return;
         this._pointerPosition = global.get_pointer().slice(0, 2);
         this._enteredApplication = target.application;
-        this._selectedIndex = indices[0];
         this._view.enterGroup(target.application);
+        this._selectedIndex = this._view.groupOrder[0];
         this._view.setSelection(this._selectedIndex);
     }
 
@@ -151,6 +158,7 @@ class SwitcherSession extends St.Widget {
     }
 
     _removeWindow(window) {
+        this._closeRequests.delete(window);
         const signal = this._windowSignals.get(window);
         if (signal !== undefined) {
             window.disconnect(signal);
@@ -171,7 +179,7 @@ class SwitcherSession extends St.Widget {
         }
 
         if (previousApplication !== null) {
-            const previousGroupIndices = getGroupIndices(previousTargets, previousApplication);
+            const previousGroupIndices = this._view.groupOrder;
             const groupIndices = getGroupIndices(this._targets, previousApplication);
             if (groupIndices.length === 0) {
                 this._enteredApplication = null;
@@ -269,7 +277,27 @@ class SwitcherSession extends St.Widget {
     _activateIndex(index, timestamp) {
         if (!this._selectIndex(index))
             return;
-        this._finish(true, false, timestamp);
+        if (this._targets[this._selectedIndex].kind === 'app-group')
+            this._enterGroup();
+        else
+            this._finish(true, false, timestamp);
+    }
+
+    _requestClose(index) {
+        if (this._grab === null || index !== this._selectedIndex)
+            return;
+        const {window} = this._targets[index];
+        this._closeRequests.add(window);
+        if (this._dialogSignal === 0) {
+            this._dialogSignal = global.display.connect('window-created', (_display, dialog) => {
+                if (this._closeRequests.has(dialog.get_transient_for())) {
+                    this._finish(false, true);
+                    Main.activateWindow(dialog, global.get_current_time());
+                }
+            });
+        }
+        this._lastDirection = 1;
+        window.delete(global.get_current_time());
     }
 
     _finish(activate, synchronous = false, timestamp = this._timestamp) {
@@ -333,7 +361,12 @@ class SwitcherSession extends St.Widget {
 
         const symbol = event.get_key_symbol();
         if (symbol === Clutter.KEY_Escape) {
-            this._finish(false, false, event.get_time());
+            if (!(event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)) {
+                if (this._enteredApplication !== null)
+                    this._leaveGroup();
+                else
+                    this._finish(false, false, event.get_time());
+            }
             return Clutter.EVENT_STOP;
         }
         if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter || symbol === Clutter.KEY_ISO_Enter || symbol === Clutter.KEY_space) {
@@ -341,15 +374,12 @@ class SwitcherSession extends St.Widget {
             if (event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)
                 return Clutter.EVENT_STOP;
             if (!this._view.activateFocusedScopeButton())
-                this._finish(true, false, event.get_time());
+                this._activateIndex(this._selectedIndex, event.get_time());
             return Clutter.EVENT_STOP;
         }
-        if (symbol === Clutter.KEY_Down) {
-            this._enterGroup();
-            return Clutter.EVENT_STOP;
-        }
-        if (symbol === Clutter.KEY_Up) {
-            this._leaveGroup();
+        if (this._enteredApplication !== null && (symbol === Clutter.KEY_Tab || symbol === Clutter.KEY_ISO_Left_Tab)) {
+            const backwards = symbol === Clutter.KEY_ISO_Left_Tab || (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0;
+            this.advance(backwards ? -1 : 1);
             return Clutter.EVENT_STOP;
         }
         if (symbol === Clutter.KEY_Right) {

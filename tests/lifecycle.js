@@ -177,11 +177,20 @@ export async function testLifecycle(extension) {
                 key(Clutter.KEY_Return);
                 await settle();
             }
+            if (!releaseModifier) {
+                assert(focused._selectedIndex === view.groupOrder[0], 'Enter selects the top-left group member');
+                key(Clutter.KEY_Escape);
+                await settle();
+                key(Clutter.KEY_Escape);
+                await settle();
+                assertClosed('Cancel after group entry');
+                continue;
+            }
             assertClosed('Confirmation after collapsed child ATK focus');
             assert(global.display.focus_window === expectedWindow,
                 `${releaseModifier ? 'Modifier release' : 'Enter'} activates the group newest window, not its ATK-focused child or stale selection`);
         }
-        console.log('PASS: collapsed-child Atk.Component.grab_focus selects its group; Enter and modifier release activate the group newest window');
+        console.log('PASS: collapsed-child Atk.Component.grab_focus selects its group; Enter opens its group, modifier release activates the newest window');
 
         for (const entered of [false, true]) {
             const focused = noModifier();
@@ -209,6 +218,10 @@ export async function testLifecycle(extension) {
             assert(global.stage.get_key_focus() === focused._view._targetActors[focused._selectedIndex], 'Scope change restores target focus');
             key(Clutter.KEY_Escape);
             await settle();
+            if (!entered) {
+                key(Clutter.KEY_Escape);
+                await settle();
+            }
             assertClosed('Cancel after scope button confirmation');
         }
         console.log('PASS: local ATK scope button focus and confirmation operate group scope without activating a window');
@@ -561,13 +574,23 @@ export async function testLifecycle(extension) {
         groupClosing._enterGroup(closingGroup.application);
         await settle();
         const removedWindow = selectedWindow(groupClosing);
-        const nextWindow = closingGroup.windows[1].window;
+        const nextWindow = groupClosing._targets[groupClosing._view.groupOrder[1]].window;
         const groupView = groupClosing._view;
         const removedActor = groupView._targetActors[groupClosing._selectedIndex];
         let removedActorDestroyed = false;
         removedActor.connect('destroy', () => { removedActorDestroyed = true; });
-        // Mutter 50.0 Meta.Window.delete() requests a real client closure and eventually emits unmanaged.
-        removedWindow.delete(global.get_current_time());
+        const close = removedActor._closeButton;
+        assert(close.mapped && groupView._targetActors.filter(actor => actor._closeButton?.mapped).length === 1,
+            'Only the selected individual window shows its close button');
+        const [closeX, closeY] = close.get_transformed_position();
+        const [closeWidth, closeHeight] = close.get_transformed_size();
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), closeX + closeWidth / 2, closeY + closeHeight / 2);
+        await settle();
+        pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        pressedButton = true;
+        await Scripting.sleep(30);
+        pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        pressedButton = false;
         for (let attempt = 0; attempt < 20 && groupClosing._windowSignals.has(removedWindow); attempt++)
             await settle();
         assert(!groupClosing._windowSignals.has(removedWindow), 'Selected window really unmanaged and its session signal was removed');

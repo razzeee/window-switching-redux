@@ -8,7 +8,6 @@ import {calculateFullLayout, calculateEnteredLayout} from '../switcherLayout.js'
 import {buildTraversal, getTopLevelIndices} from '../windowModel.js';
 
 const area = {x: 100, y: 40, width: 1440, height: 856};
-const titles = {window: 32, app: 32};
 const bounds = target => target.window;
 const app = {};
 const other = {};
@@ -19,7 +18,7 @@ const mixed = () => buildTraversal([
 
 test('group outline tightly encloses rotated wide window previews', () => {
     const targets = buildTraversal([record(app, 1600, 400), record(app, 1600, 400)], 0);
-    const full = calculateFullLayout(targets, area, bounds, titles);
+    const full = calculateFullLayout(targets, area, bounds);
     const group = full.geometries.get(0);
     const corners = full.groups[0].children.flatMap(({index}) => {
         const g = full.geometries.get(index);
@@ -48,7 +47,7 @@ function contained(rect, container) {
 
 test('four recent windows and two groups share the mockup three-by-two grid', () => {
     const targets = mixed();
-    const full = calculateFullLayout(targets, area, bounds, titles);
+    const full = calculateFullLayout(targets, area, bounds);
     const cells = getTopLevelIndices(targets).map(index => full.cells.get(index));
     assert.equal(cells[0].y, cells[2].y);
     assert.equal(cells[3].y, cells[5].y);
@@ -65,7 +64,7 @@ test('four recent windows and two groups share the mockup three-by-two grid', ()
 
 test('small source windows upscale independently while icons keep their logical size', () => {
     const targets = buildTraversal([record(app, 80, 60), record(app, 1600, 1200)], 4);
-    const full = calculateFullLayout(targets, area, bounds, titles);
+    const full = calculateFullLayout(targets, area, bounds);
     const [small, large] = [full.geometries.get(0), full.geometries.get(1)];
     assert.ok(small.width > 80);
     assert.equal(small.width, large.width);
@@ -78,7 +77,7 @@ test('stack footprint is independent of its window count and every member preser
     let footprint;
     for (const count of [2, 3, 30]) {
         const targets = buildTraversal(Array.from({length: count}, (_, i) => record(app, i % 2 ? 400 : 800, 600)), 0);
-        const full = calculateFullLayout(targets, area, bounds, titles);
+        const full = calculateFullLayout(targets, area, bounds);
         const group = full.geometries.get(0);
         const size = [group.width, group.height];
         if (footprint)
@@ -99,11 +98,11 @@ test('entered layout gives overview slots only to members and preserves their ta
     const targets = mixed();
     const slots = (members, available, rowSpacing, columnSpacing) => {
         assert.equal(members.length, 2);
-        assert.ok(rowSpacing >= columnSpacing + titles.window + 32);
+        assert.ok(rowSpacing === columnSpacing + 40);
         contained(available, area);
         return members.reverse().map((member, i) => [available.x + i * 220, available.y, 40, 150, member]);
     };
-    const {geometries} = calculateEnteredLayout(targets, app, area, bounds, titles, 1, slots);
+    const {geometries} = calculateEnteredLayout(targets, app, area, bounds, 1, slots);
     const indices = [...geometries.keys()];
     assert.ok(indices[0] > indices[1]);
     for (const index of indices) {
@@ -119,7 +118,7 @@ for (const scale of [1, 2]) {
         test(`${count} windows retain positive aspect-preserving previews at scale ${scale}`, () => {
             const targets = buildTraversal(Array.from({length: count}, (_, i) => record(null, i % 2 ? 300 : 1200, 600)), 4);
             const workArea = {x: -1920, y: 100, width: 1920 * scale, height: 1080 * scale};
-            const full = calculateFullLayout(targets, workArea, bounds, {window: 32 * scale, app: 32 * scale}, scale);
+            const full = calculateFullLayout(targets, workArea, bounds, scale);
             for (const [index, geometry] of full.geometries) {
                 contained(geometry, workArea);
                 assert.ok(Math.abs(geometry.width / geometry.height - targets[index].window.width / 600) < 1e-6);
@@ -130,6 +129,6 @@ for (const scale of [1, 2]) {
 }
 
 test('empty traversal and absent groups have no presentation', () => {
-    assert.equal(calculateFullLayout([], area, bounds, titles).geometries.size, 0);
-    assert.equal(calculateEnteredLayout([], app, area, bounds, titles), null);
+    assert.equal(calculateFullLayout([], area, bounds).geometries.size, 0);
+    assert.equal(calculateEnteredLayout([], app, area, bounds), null);
 });
