@@ -28,9 +28,9 @@ preserve aspect ratio and small windows can scale up. App icons use the same
 64-logical-pixel size. Visible desktop windows animate into the picker while
 their original desktop painting is suppressed, then return on dismissal.
 
-Entering a group spreads its windows into a centered grid. Other targets move
-to the left and right edges and remain partly visible but inactive. Leaving
-the group returns them to their original positions.
+Entering a group arranges its windows in overview-style rows over the dimmed
+grid. Each window shows its app icon and title; the outline marks the selected
+window. Click the dimmed background or press Up to return to the group.
 
 Window order stays fixed while the switcher is open, except that closed windows
 are removed. If an app is reduced to one window, its group becomes a direct target
@@ -75,7 +75,7 @@ accelerators. `Alt+Esc` is unchanged.
 | Forward / backward switching shortcut | Move to the next / previous target |
 | Left / Right | Move backward / forward within the current scope, wrapping at either end |
 | Down or down-chevron | Enter the selected application group |
-| Up or up-chevron | Leave the group |
+| Up or click the dimmed background | Leave the group |
 | Move the pointer over a target | Select it without activating it |
 | Click or tap a target | Select and activate it |
 | Release the switching modifier | Activate the selected target |

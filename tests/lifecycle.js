@@ -116,8 +116,8 @@ export async function testLifecycle(extension) {
             assert(destination >= 0, 'ATK fixture has a nonselected destination distinct from the focused window');
             const expectedWindow = focused._targets[destination].window;
             const destinationActor = focused._view._targetActors[destination];
-            const focusActor = region === 'icon bin' ? destinationActor._directIcon
-                : region === 'icon' ? destinationActor._directIcon.get_child()
+            const focusActor = region === 'icon bin' ? destinationActor._windowIcon
+                : region === 'icon' ? destinationActor._windowIcon.get_child()
                     : region === 'title text' ? destinationActor._selectionLabel.clutter_text : destinationActor;
             const accessible = focusActor.get_accessible();
             assert(accessible instanceof Atk.Component, 'Target exposes the real Atk.Component interface');
@@ -194,24 +194,24 @@ export async function testLifecycle(extension) {
                 await settle();
             }
             const expectedIndex = entered ? focused._selectedIndex : groupIndex;
-            const chevron = entered ? group._upChevron : group._downChevron;
-            assert(chevron.mapped, 'ATK focus fixture uses a visible chevron');
-            assert(chevron.get_accessible().grab_focus(), 'ATK chevron focus request succeeds');
+            const scopeButton = entered ? group._returnButton : group._downChevron;
+            assert(scopeButton.mapped, 'ATK focus fixture uses a visible scope button');
+            assert(scopeButton.get_accessible().grab_focus(), 'ATK scope button focus request succeeds');
             assert(controller()._session === focused && focused._selectedIndex === expectedIndex,
-                'Chevron focus preserves the associated navigation selection');
-            assert(focused._grab !== null && Main.modalCount === modalCount + 1, 'Chevron focus retains the modal grab');
-            assert(global.stage.get_key_focus() === chevron, 'Visible chevron retains ATK focus');
-            assert((focused._enteredApplication !== null) === entered, 'Chevron focus alone does not change scope');
+                'Scope button focus preserves the associated navigation selection');
+            assert(focused._grab !== null && Main.modalCount === modalCount + 1, 'Scope button focus retains the modal grab');
+            assert(global.stage.get_key_focus() === scopeButton, 'Visible scope button retains ATK focus');
+            assert((focused._enteredApplication !== null) === entered, 'Scope button focus alone does not change scope');
             key(Clutter.KEY_Return);
             await settle();
-            assert(assertOpen('Confirmation after chevron focus') === focused, 'Chevron confirmation keeps the session open');
+            assert(assertOpen('Confirmation after scope button focus') === focused, 'Scope button confirmation keeps the session open');
             assert((focused._enteredApplication !== null) !== entered, 'Return changes the group scope');
             assert(global.stage.get_key_focus() === focused._view._targetActors[focused._selectedIndex], 'Scope change restores target focus');
             key(Clutter.KEY_Escape);
             await settle();
-            assertClosed('Cancel after chevron confirmation');
+            assertClosed('Cancel after scope button confirmation');
         }
-        console.log('PASS: local ATK chevron focus and confirmation operate group scope without activating a window');
+        console.log('PASS: local ATK scope button focus and confirmation operate group scope without activating a window');
 
         const minimizedWindow = global.display.focus_window;
         assert(minimizedWindow !== null && !minimizedWindow.is_maximized(), 'Minimize fixture has a nonmaximized window');
@@ -255,7 +255,7 @@ export async function testLifecycle(extension) {
             const chromeActor = chromeSession._view._targetActors[chromeIndex];
             assert(chromeActor.get_accessible().grab_focus(), `${region}: select target through ATK`);
             await settle();
-            const child = region === 'lower icon' ? chromeActor._directIcon : chromeActor._selectionLabel;
+            const child = region === 'lower icon' ? chromeActor._windowIcon : chromeActor._selectionLabel;
             assert(child.mapped && child.opacity === 255, `${region}: click region is visible`);
             const [childX, childY] = child.get_transformed_position();
             const [childWidth, childHeight] = child.get_transformed_size();

@@ -41,7 +41,7 @@ export class SwitcherView {
     setTargets(targets) { this.targets = targets; this.calls.push(['targets', targets]); }
     enterGroup(app) { this.calls.push(['enter', app]); }
     leaveGroup() { this.calls.push(['leave']); }
-    activateFocusedChevron() { return false; }
+    activateFocusedScopeButton() { return false; }
     setExitTarget(index) { this.calls.push(['exit', index]); }
     destroy() { this.destroyCount++; this.parent?.remove_child(this); }
 }

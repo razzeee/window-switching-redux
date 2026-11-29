@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-import {calculateFullLayout, CHEVRON_SIZE, DIRECT_ICON_SIZE} from '../switcherLayout.js';
+import {calculateFullLayout, CHEVRON_SIZE, ICON_SIZE} from '../switcherLayout.js';
 
 const viewSource = readFileSync(new URL('../switcherView.js', import.meta.url), 'utf8');
 const sessionSource = readFileSync(new URL('../switcherSession.js', import.meta.url), 'utf8');
@@ -54,15 +54,15 @@ test('accessible focus follows selection across collapsed and entered group scop
     };
     const actors = targets.map(() => makeActor());
     for (const actor of actors) {
-        actor.children = Array.from({length: 4}, makeActor); // Icon bin, label, down/up chevrons.
+        actor.children = Array.from({length: 3}, makeActor); // Icon bin, label and enter button.
         for (const child of actor.children)
             child.children.push(makeActor()); // Icon children and Clutter.Text do not bubble focus.
         actor._groupOutline = makeActor(); // Group outline is a sibling, not a target child.
     }
     for (const index of [1, 4]) {
         actors[index]._downChevron = actors[index].children[2];
-        actors[index]._upChevron = actors[index].children[3];
-        actors[index]._upChevron.visible = actors[index]._upChevron.can_focus = false;
+        actors[index]._returnButton = makeActor();
+        actors[index]._returnButton.visible = actors[index]._returnButton.can_focus = false;
     }
     const view = {...implementation, _targets: targets, _targetActors: actors,
         _selectedIndex: -1, _enteredApplication: null, _clickActions: [],
@@ -96,13 +96,16 @@ test('accessible focus follows selection across collapsed and entered group scop
         }
     }
 
+    actors[1]._returnButton.grab_key_focus();
+    assert.equal(focused, actors[1], 'hidden return button focus resolves to its collapsed group');
+
     session._enteredApplication = view._enteredApplication = app;
     actors.forEach((actor, index) => {
         actor.can_focus = index === 2 || index === 3;
         actor.reactive = actor.can_focus || index === 1;
         if (actor._downChevron) {
             actor._downChevron.can_focus = actor._downChevron.visible = false;
-            actor._upChevron.can_focus = actor._upChevron.visible = index === 1;
+            actor._returnButton.can_focus = actor._returnButton.visible = index === 1;
         }
     });
     session._selectIndex(2);
@@ -112,10 +115,14 @@ test('accessible focus follows selection across collapsed and entered group scop
         for (const child of [actors[index], ...actors[index].children.flatMap(child => [child, ...child.children]), actors[index]._groupOutline]) {
             child.grab_key_focus();
             assert.equal(session._selectedIndex, 3, 'focus must not escape the entered scope');
-            const up = actors[1]._upChevron;
+            const up = actors[1]._returnButton;
             assert.equal(focused, up.contains(child) ? up : actors[3]);
         }
     }
+    actors[1]._returnButton.grab_key_focus();
+    assert.equal(focused, actors[1]._returnButton, 'the visible return button retains focus');
+    actors[4]._returnButton.grab_key_focus();
+    assert.equal(focused, actors[3], 'an inactive sibling return button restores the selected member');
     actors[2].children[1].children[0].grab_key_focus();
     assert.equal(session._selectedIndex, 2);
     assert.equal(focused, actors[2]);
@@ -137,16 +144,16 @@ test('accessible focus follows selection across collapsed and entered group scop
 });
 
 test('four narrow direct windows keep equal-sized centered icons without overlapping neighboring cells', () => {
-    const method = viewSource.match(/    _positionDirectIcon\([^]*?\n    }/)[0];
-    const position = new Function('DIRECT_ICON_SIZE', `return ({${method}})._positionDirectIcon;`)(DIRECT_ICON_SIZE);
+    const method = viewSource.match(/    _positionWindowIcon\([^]*?\n    }/)[0];
+    const position = new Function('ICON_SIZE', `return ({${method}})._positionWindowIcon;`)(ICON_SIZE);
     const targets = Array.from({length: 4}, () => ({kind: 'direct-window'}));
     const {geometries} = calculateFullLayout(targets, {x: 0, y: 0, width: 1280, height: 720},
         () => ({width: 200, height: 1200}), {window: 20, app: 20});
     const icons = [...geometries.values()].map(geometry => {
-        const actor = {_directIcon: {}};
+        const actor = {_windowIcon: {}};
         position.call({_themeScale: 1, _setActorProperties: (icon, properties) => Object.assign(icon, properties)}, actor, geometry, false);
-        const icon = actor._directIcon;
-        const width = DIRECT_ICON_SIZE * icon.scale_x;
+        const icon = actor._windowIcon;
+        const width = ICON_SIZE * icon.scale_x;
         assert.equal(width, 64);
         assert.equal(icon.x + width / 2, geometry.width / 2);
         return {x: geometry.x + icon.x, right: geometry.x + icon.x + width};
@@ -156,10 +163,10 @@ test('four narrow direct windows keep equal-sized centered icons without overlap
 });
 
 test('confirmation activates only a visible, reactive, focusable chevron owned by the view', () => {
-    const method = viewSource.match(/    activateFocusedChevron\([^]*?\n    }/);
+    const method = viewSource.match(/    activateFocusedScopeButton\([^]*?\n    }/);
     assert.ok(method, 'view must expose direct focused-chevron confirmation');
     let focused = null;
-    const activate = new Function('global', `return ({${method[0]}}).activateFocusedChevron;`)(
+    const activate = new Function('global', `return ({${method[0]}}).activateFocusedScopeButton;`)(
         {stage: {get_key_focus: () => focused}});
     const down = {visible: true, reactive: true, can_focus: true};
     const up = {...down};
@@ -167,7 +174,7 @@ test('confirmation activates only a visible, reactive, focusable chevron owned b
     const calls = [];
     const view = {
         _targets: [{kind: 'direct-window'}, {kind: 'app-group', application}],
-        _targetActors: [{}, {_downChevron: down, _upChevron: up}],
+        _targetActors: [{}, {_downChevron: down, _returnButton: up}],
         _enterGroupRequested: app => calls.push(app),
         _leaveGroupRequested: () => calls.push(null),
     };
@@ -189,10 +196,10 @@ test('group composition makes only the active scope chevron focusable and keeps 
     const method = viewSource.match(/    _positionGroupChrome\([^]*?\n    }/)[0];
     const position = new Function('ICON_SIZE', 'CHEVRON_SIZE', 'TRANSITION_TIME', 'Atk',
         `return ({${method}})._positionGroupChrome;`)(120, CHEVRON_SIZE, 180, {StateType: {EXPANDED: 1}});
-    const button = () => ({show() { this.visible = true; }, hide() { this.visible = false; }, fake_release() {}});
-    const actor = {_downChevron: button(), _upChevron: button(), _groupOutline: {}, _iconBin: {}, _selectionLabel: {},
+    const button = () => ({set_size() {}, set_position() {}, show() { this.visible = true; }, hide() { this.visible = false; }, fake_release() {}});
+    const actor = {_downChevron: button(), _returnButton: button(), _groupOutline: {}, _iconBin: {}, _selectionLabel: {},
         add_accessible_state() {}, remove_accessible_state() {}};
-    const view = {_themeScale: 2, _positionLabel(label, _width, y) { label.y = y; },
+    const view = {_themeScale: 2, _workArea: {}, _positionLabel(label, _width, y) { label.y = y; },
         _setActorProperties(target, properties, _animate, _duration, complete = null) {
             Object.assign(target, properties);
             complete?.();
@@ -200,10 +207,10 @@ test('group composition makes only the active scope chevron focusable and keeps 
     const geometry = {x: 0, y: 0, width: 120, iconSize: 120, chromeScale: 1, iconX: 0, iconY: 32, previewX: 0, previewWidth: 0, previewHeight: 0};
     for (const [entered, isEntered, down, up] of [[false, false, true, false], [true, true, false, true], [true, false, false, false], [false, false, true, false]]) {
         position.call(view, actor, geometry, entered, isEntered, 2, false);
-        for (const [chevron, expected] of [[actor._downChevron, down], [actor._upChevron, up]]) {
+        for (const [chevron, expected] of [[actor._downChevron, down], [actor._returnButton, up]]) {
             assert.equal(chevron.can_focus, expected);
             assert.equal(chevron.reactive, expected);
-            assert.equal(chevron.visible, expected);
+            assert.equal(chevron.visible, expected || (entered && !isEntered && chevron === actor._downChevron));
         }
         if (down) {
             const arrow = actor._downChevron;
@@ -290,9 +297,6 @@ test('group transitions fade selected titles without replacing their geometry tr
     const lateOpacity = viewSource.match(
         /\n    _setLateOpacity\([\s\S]*?\n    _rebasePreview/,
     )?.[0];
-    const enterGroup = viewSource.match(
-        /\n    enterGroup\([\s\S]*?\n    leaveGroup/,
-    )?.[0];
     const setSelection = viewSource.match(
         /\n    setSelection\([\s\S]*?\n    setExitTarget/,
     )?.[0];
@@ -300,8 +304,6 @@ test('group transitions fade selected titles without replacing their geometry tr
     assert.ok(lateOpacity, 'could not locate _setLateOpacity()');
     assert.match(lateOpacity, /remove_transition\('opacity'\)/);
     assert.doesNotMatch(lateOpacity, /remove_all_transitions/);
-    assert.ok(enterGroup, 'could not locate enterGroup()');
-    assert.match(enterGroup, /label\.opacity = 0/);
     assert.ok(setSelection, 'could not locate setSelection()');
     assert.match(setSelection, /remove_transition\('opacity'\)/);
     assert.match(setSelection, /get_transition\(property\) !== null/);

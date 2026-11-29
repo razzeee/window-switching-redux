@@ -59,3 +59,10 @@
   color: white;
   background-color: transparent;
 }
+
+.switcher-group-backdrop {
+  background-color: rgba(0, 0, 0, 0.42);
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}

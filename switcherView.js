@@ -11,13 +11,12 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {WorkspaceLayout} from 'resource:///org/gnome/shell/ui/workspace.js';
 
 import {
     calculateEnteredLayout,
-    calculateEdgeLayout,
     calculateFullLayout,
     CHEVRON_SIZE,
-    DIRECT_ICON_SIZE,
     ICON_SIZE,
 } from './switcherLayout.js';
 import {SwitcherPresentation} from './switcherPresentation.js';
@@ -230,8 +229,8 @@ class SwitcherView extends St.Widget {
         this._exitTargetIndex = null;
         this._backdropActor = null;
         this._fullLayout = null;
-        const monitorIndex = global.display.get_current_monitor();
-        this._workArea = Main.layoutManager.getWorkAreaForMonitor(monitorIndex);
+        this._monitorIndex = global.display.get_current_monitor();
+        this._workArea = Main.layoutManager.getWorkAreaForMonitor(this._monitorIndex);
         this.set_size(global.stage.width, global.stage.height);
     }
 
@@ -243,18 +242,18 @@ class SwitcherView extends St.Widget {
             if (focused === null)
                 return;
             const index = this._targetActors.findIndex(actor =>
-                actor.contains(focused) || actor._groupOutline?.contains(focused) ||
+                actor.contains(focused) || actor._returnButton === focused || actor._groupOutline?.contains(focused) ||
                 actor._previewActors?.some(preview => preview.contains(focused)));
             if (index < 0)
                 return;
             if (this._targetActors[index].reactive && index !== this._selectedIndex)
                 this._targetFocused(index);
             const owner = this._targetActors[index];
-            const chevron = [owner._downChevron, owner._upChevron].find(button =>
+            const scopeButton = [owner._downChevron, owner._returnButton].find(button =>
                 button?.visible && button.reactive && button.can_focus && button.contains(focused));
-            if (chevron !== undefined) {
-                if (chevron !== global.stage.get_key_focus())
-                    chevron.grab_key_focus();
+            if (scopeButton !== undefined) {
+                if (scopeButton !== global.stage.get_key_focus())
+                    scopeButton.grab_key_focus();
                 return;
             }
             // ATK can focus descendants and targets outside the navigation scope.
@@ -271,12 +270,12 @@ class SwitcherView extends St.Widget {
         }
     }
 
-    activateFocusedChevron() {
+    activateFocusedScopeButton() {
         const focused = global.stage.get_key_focus();
         for (const [index, actor] of this._targetActors.entries()) {
             if (this._targets[index].kind !== 'app-group')
                 continue;
-            for (const button of [actor._downChevron, actor._upChevron]) {
+            for (const button of [actor._downChevron, actor._returnButton]) {
                 if (focused !== button || !button.visible || !button.reactive || !button.can_focus)
                     continue;
                 if (button === actor._downChevron)
@@ -362,13 +361,11 @@ class SwitcherView extends St.Widget {
         this._connectActivation(actor, index);
         this.add_child(actor);
 
-        if (target.kind === 'direct-window') {
-            const iconBin = new St.Bin({style_class: 'switcher-window-app-icon', reactive: true});
-            iconBin.set_child(this._createIcon(target.application, DIRECT_ICON_SIZE));
-            iconBin.set_size(DIRECT_ICON_SIZE * this._themeScale, DIRECT_ICON_SIZE * this._themeScale);
-            actor.add_child(iconBin);
-            actor._directIcon = iconBin;
-        }
+        const iconBin = new St.Bin({style_class: 'switcher-window-app-icon', reactive: true});
+        iconBin.set_child(this._createIcon(target.application, ICON_SIZE));
+        iconBin.set_size(ICON_SIZE * this._themeScale, ICON_SIZE * this._themeScale);
+        actor.add_child(iconBin);
+        actor._windowIcon = iconBin;
 
         const label = new St.Label({
             text: targetName(target),
@@ -424,10 +421,10 @@ class SwitcherView extends St.Widget {
         this._windowTitleSignals.clear();
     }
 
-    _positionDirectIcon(actor, geometry, animate) {
-        const backingSize = DIRECT_ICON_SIZE * this._themeScale;
-        const iconSize = backingSize;
-        this._setActorProperties(actor._directIcon, {
+    _positionWindowIcon(actor, geometry, animate) {
+        const backingSize = ICON_SIZE * this._themeScale;
+        const iconSize = geometry.iconSize;
+        this._setActorProperties(actor._windowIcon, {
             x: (geometry.width - iconSize) / 2,
             y: geometry.height - iconSize / 2,
             width: backingSize,
@@ -489,23 +486,25 @@ class SwitcherView extends St.Widget {
         actor.add_child(downChevron);
         actor._downChevron = downChevron;
 
-        const upChevron = this._createChevron(
-            'go-up-symbolic',
-            'Return to all windows',
-            () => this._leaveGroupRequested());
-        upChevron.opacity = 0;
-        upChevron.reactive = false;
-        upChevron.hide();
-        actor.add_child(upChevron);
-        actor._upChevron = upChevron;
+        const returnButton = new St.Button({
+            style_class: 'switcher-group-backdrop',
+            accessible_name: 'Return to all windows',
+            button_mask: St.ButtonMask.PRIMARY,
+            visible: false,
+        });
+        returnButton.connect('clicked', () => this._leaveGroupRequested());
+        returnButton.set_position(this._workArea.x, this._workArea.y);
+        returnButton.set_size(this._workArea.width, this._workArea.height);
+        this.add_child(returnButton);
+        this._chromeActors.push(returnButton);
+        actor._returnButton = returnButton;
 
         // A cancelled chevron press must not become a click on its parent group.
         clickAction.sequenceSignal = clickAction.gesture.connect(
             'should-handle-sequence', (_gesture, event) => {
                 const [x, y] = event.get_coords();
                 const pressedActor = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
-                return pressedActor === null || ![downChevron, upChevron].some(button =>
-                    pressedActor === button || button.contains(pressedActor));
+                return pressedActor === null || !downChevron.contains(pressedActor);
             });
 
         const label = new St.Label({
@@ -534,15 +533,17 @@ class SwitcherView extends St.Widget {
         const iconX = geometry.iconX;
         const chevronX = iconX + (geometry.iconSize - (CHEVRON_SIZE + 16) * spacingScale) / 2;
         const downChevronY = geometry.iconY + geometry.iconSize + 8 * spacingScale;
-        const upChevronY = geometry.iconY - (CHEVRON_SIZE + 8) * spacingScale;
-        const showDown = !entered && memberCount > 1;
-        for (const [button, visible] of [[actor._downChevron, showDown], [actor._upChevron, isEntered]]) {
-            button.reactive = visible;
-            button.can_focus = visible;
+        const showDown = !isEntered && memberCount > 1;
+        for (const [button, visible] of [[actor._downChevron, showDown], [actor._returnButton, isEntered]]) {
+            button.reactive = visible && (!entered || isEntered);
+            button.can_focus = button.reactive;
             if (visible)
                 button.show();
-            else
+            else {
                 button.fake_release();
+                if (button === actor._returnButton)
+                    button.hide();
+            }
         }
         if (isEntered)
             actor.add_accessible_state(Atk.StateType.EXPANDED);
@@ -577,16 +578,7 @@ class SwitcherView extends St.Widget {
                 scale_y: chromeScale,
                 opacity: showDown ? 255 : 0,
             }, animate, duration, showDown ? null : () => actor._downChevron.hide());
-        this._setActorProperties(
-            actor._upChevron, {
-                x: chevronX,
-                y: upChevronY,
-                width: (CHEVRON_SIZE + 16) * this._themeScale,
-                height: (CHEVRON_SIZE + 8) * this._themeScale,
-                scale_x: chromeScale,
-                scale_y: chromeScale,
-                opacity: isEntered ? 255 : 0,
-            }, animate, duration, isEntered ? null : () => actor._upChevron.hide());
+        actor._iconBin.visible = !isEntered;
         this._positionLabel(
             actor._selectionLabel,
             geometry.width,
@@ -757,13 +749,11 @@ class SwitcherView extends St.Widget {
                 if (target.kind === 'app-group') {
                     this._setActorProperties(this._targetActors[index]._iconBin, state.icon, false);
                     this._setActorProperties(this._targetActors[index]._downChevron, state.downChevron, false);
-                    this._setActorProperties(this._targetActors[index]._upChevron, state.upChevron, false);
                     this._setActorProperties(this._targetActors[index]._selectionLabel, state.label, false);
                     this._setActorProperties(
                         this._targetActors[index]._groupOutline, state.outline, false);
                 } else {
-                    if (state.icon !== null)
-                        this._setActorProperties(this._targetActors[index]._directIcon, state.icon, false);
+                    this._setActorProperties(this._targetActors[index]._windowIcon, state.icon, false);
                     this._setActorProperties(this._targetActors[index]._selectionLabel, state.label, false);
                 }
             });
@@ -813,6 +803,11 @@ class SwitcherView extends St.Widget {
         this._disconnectDesktopStack();
         for (const group of this._fullLayout.groups) {
             let sibling = this._targetActors[group.index];
+            const expanded = group.target.application === this._enteredApplication;
+            if (expanded) {
+                sibling = sibling._returnButton;
+                this.set_child_above_sibling(sibling, null);
+            }
             for (let i = group.children.length - 1; i >= 0; i--) {
                 const targetActor = this._targetActors[group.children[i].index];
                 for (const previewActor of targetActor._previewActors) {
@@ -822,6 +817,8 @@ class SwitcherView extends St.Widget {
                 this.set_child_above_sibling(targetActor, sibling);
                 sibling = targetActor;
             }
+            if (expanded)
+                continue;
             this.set_child_above_sibling(
                 this._targetActors[group.index]._groupOutline, sibling);
             this.set_child_above_sibling(
@@ -833,7 +830,7 @@ class SwitcherView extends St.Widget {
         const animationsEnabled = St.Settings.get().enable_animations;
         this._followDesktopStack();
         for (const actor of this._chromeActors)
-            actor.opacity = animationsEnabled ? 0 : 255;
+            actor.opacity = animationsEnabled && actor.visible ? 0 : 255;
         if (animationsEnabled) {
             for (const entry of this._cloneEntries) {
                 if (entry.clone === null || entry.source !== null)
@@ -849,7 +846,7 @@ class SwitcherView extends St.Widget {
                 this._setActorProperties(entry.clone, {...properties, opacity: 0}, false);
             }
         }
-        this._applyComposition(animationsEnabled, ENTRANCE_TIME, null, true);
+        this._applyComposition(animationsEnabled, ENTRANCE_TIME, true);
         this._setActorProperties(
             this._backdropActor, {opacity: 255}, animationsEnabled, ENTRANCE_TIME,
             () => this._restackPickerPreviews());
@@ -929,17 +926,31 @@ class SwitcherView extends St.Widget {
             entry.clone, previewProperties(entry, presentedGeometry), false);
     }
 
-    _applyComposition(
-        animate, duration = TRANSITION_TIME, groupTransition = null, lateChrome = false) {
+    _overviewSlots(windows, area, rowSpacing, columnSpacing) {
+        // Shell 51's unaligned layout strategy is private. Its WorkspaceLayout
+        // selects the strategy using only these inputs, without creating actors.
+        const input = {
+            _monitorIndex: this._monitorIndex,
+            _sortedWindows: windows.sort((a, b) => a.window.get_stable_sequence() - b.window.get_stable_sequence()),
+            _adjustSpacingAndPadding: () => [rowSpacing, columnSpacing],
+            _isBetterScaleAndSpace: WorkspaceLayout.prototype._isBetterScaleAndSpace,
+        };
+        const layout = WorkspaceLayout.prototype._createBestLayout.call(input, area);
+        return input._layoutStrategy.computeWindowSlots(layout, area);
+    }
+
+    _enteredLayout(application) {
+        return calculateEnteredLayout(this._targets, application, this._workArea, recordBounds,
+            this._measureTitleHeights(), this._themeScale, this._overviewSlots.bind(this));
+    }
+
+    _geometryFor(index, entered) {
+        return entered?.geometries.get(index) ?? this._fullLayout.geometries.get(index);
+    }
+
+    _applyComposition(animate, duration = TRANSITION_TIME, lateChrome = false,
+        entered = this._enteredApplication === null ? null : this._enteredLayout(this._enteredApplication)) {
         animate &&= St.Settings.get().enable_animations;
-        const entered = this._enteredApplication === null
-            ? null
-            : calculateEnteredLayout(this._targets, this._enteredApplication, this._workArea, recordBounds, this._measureTitleHeights(), this._themeScale);
-        const enteredIndices = entered === null
-            ? new Set()
-            : new Set(entered.geometries.keys());
-        const edges = entered === null ? new Map()
-            : calculateEdgeLayout(this._targets, this._fullLayout, entered.groupIndex, this._workArea);
         if (entered !== null)
             this.set_clip(this._workArea.x, this._workArea.y, this._workArea.width, this._workArea.height);
         else
@@ -947,10 +958,9 @@ class SwitcherView extends St.Widget {
 
         this._targets.forEach((target, index) => {
             const actor = this._targetActors[index];
-            const geometry = enteredIndices.has(index)
-                ? entered.geometries.get(index)
-                : edges.get(index) ?? this._fullLayout.geometries.get(index);
-            const active = entered === null || enteredIndices.has(index);
+            const geometry = this._geometryFor(index, entered);
+            const member = entered !== null && entered.geometries.has(index);
+            const active = entered === null || member;
             actor.show();
             actor.can_focus = active && (entered === null
                 ? target.kind !== 'grouped-window'
@@ -979,12 +989,15 @@ class SwitcherView extends St.Widget {
             } else {
                 actor.reactive = active;
                 actor._selectionLabel.reactive = active;
-                if (target.kind === 'direct-window') {
-                    actor._directIcon.reactive = active;
-                    this._positionDirectIcon(actor, geometry, animate);
-                }
-                const labelY = geometry.height + 8 * this._themeScale * geometry.chromeScale + (target.kind === 'direct-window'
-                    ? DIRECT_ICON_SIZE * this._themeScale / 2
+                const showIcon = target.kind === 'direct-window' || member;
+                actor._windowIcon.visible = showIcon;
+                actor._windowIcon.reactive = active && showIcon;
+                this._positionWindowIcon(actor, geometry, animate);
+                actor._selectionLabel.visible = member || (active && index === this._selectedIndex);
+                if (member)
+                    actor._selectionLabel.opacity = 255;
+                const labelY = geometry.height + 8 * this._themeScale * geometry.chromeScale + (showIcon
+                    ? geometry.iconSize / 2
                     : 0);
                 this._positionLabel(actor._selectionLabel, geometry.width, labelY, geometry.chromeScale, animate);
             }
@@ -995,9 +1008,7 @@ class SwitcherView extends St.Widget {
                 continue;
             const target = this._targets[entry.targetIndex];
             entry.clone.show();
-            const geometry = enteredIndices.has(entry.targetIndex)
-                ? entered.geometries.get(entry.targetIndex)
-                : edges.get(entry.targetIndex) ?? this._fullLayout.geometries.get(entry.targetIndex);
+            const geometry = this._geometryFor(entry.targetIndex, entered);
             const destination = entry.surface === null
                 ? geometry
                 : destinationForSurface(target, entry.surface, geometry);
@@ -1021,23 +1032,12 @@ class SwitcherView extends St.Widget {
     }
 
     enterGroup(application) {
-        this._restackPickerPreviews();
-        const entered = calculateEnteredLayout(this._targets, application, this._workArea, recordBounds, this._measureTitleHeights(), this._themeScale);
-        this._targets.forEach((target, index) => {
-            if (target.kind !== 'grouped-window' || target.application !== application)
-                return;
-            const label = this._targetActors[index]._selectionLabel;
-            label.remove_transition('opacity');
-            label.opacity = 0;
-        });
+        const entered = this._enteredLayout(application);
         for (const entry of this._cloneEntries) {
             if (entry.clone === null || entry.surface === null)
                 continue;
             const target = this._targets[entry.targetIndex];
-            const geometry = target.kind === 'grouped-window' &&
-                target.application === application
-                ? entered.geometries.get(entry.targetIndex)
-                : this._fullLayout.geometries.get(entry.targetIndex);
+            const geometry = this._geometryFor(entry.targetIndex, entered);
             const destination = destinationForSurface(target, entry.surface, geometry);
             const baseWidth = Math.max(1, Math.round(destination.width));
             const baseHeight = Math.max(1, Math.round(destination.height));
@@ -1045,15 +1045,16 @@ class SwitcherView extends St.Widget {
                 this._rebasePreview(entry, destination);
         }
         this._enteredApplication = application;
-        this._applyComposition(true, TRANSITION_TIME, {application, entering: true});
+        this._restackPickerPreviews();
+        this._applyComposition(true, TRANSITION_TIME, false, entered);
     }
 
     leaveGroup() {
         if (this._enteredApplication === null)
             return;
-        const application = this._enteredApplication;
         this._enteredApplication = null;
-        this._applyComposition(true, TRANSITION_TIME, {application, entering: false});
+        this._restackPickerPreviews();
+        this._applyComposition(true);
     }
 
     setTargets(targets) {
@@ -1082,16 +1083,13 @@ class SwitcherView extends St.Widget {
                     actor: actorGeometry(actor),
                     icon: transformedActorState(actor._iconBin),
                     downChevron: transformedActorState(actor._downChevron),
-                    upChevron: transformedActorState(actor._upChevron),
                     label: transformedActorState(actor._selectionLabel),
                     outline: actorGeometry(actor._groupOutline),
                 });
             } else {
                 initialState.targets.set(target, {
                     actor: actorGeometry(actor),
-                    icon: actor._directIcon === undefined
-                        ? null
-                        : transformedActorState(actor._directIcon),
+                    icon: transformedActorState(actor._windowIcon),
                     label: transformedActorState(actor._selectionLabel),
                 });
             }
@@ -1112,9 +1110,10 @@ class SwitcherView extends St.Widget {
             if (previous !== undefined) {
                 previous._selectionActor.remove_style_class_name('switcher-selected');
                 previous._selectionLabel.remove_transition('opacity');
-                if (this._enteredApplication !== null)
-                    previous._selectionLabel.opacity = 0;
-                previous._selectionLabel.visible = false;
+                const target = this._targets[this._selectedIndex];
+                previous._selectionLabel.visible = this._enteredApplication !== null &&
+                    target.kind === 'grouped-window' && target.application === this._enteredApplication;
+                previous._selectionLabel.opacity = 255;
                 previous.remove_accessible_state(Atk.StateType.SELECTED);
             }
         }
@@ -1129,10 +1128,7 @@ class SwitcherView extends St.Widget {
         const geometryIsMoving = [selected, selected._selectionLabel].some(actor =>
             ['x', 'y', 'width', 'height']
                 .some(property => actor.get_transition(property) !== null));
-        const isGroupTransitionTitle = target.kind === 'app-group' ||
-            (this._enteredApplication !== null &&
-            target.kind === 'grouped-window' &&
-            target.application === this._enteredApplication);
+        const isGroupTransitionTitle = target.kind === 'app-group';
         if (isGroupTransitionTitle && geometryIsMoving) {
             this._setLateOpacity(
                 selected._selectionLabel,
@@ -1161,6 +1157,11 @@ class SwitcherView extends St.Widget {
         for (const actor of this._targetActors) {
             if (actor === undefined)
                 continue;
+            if (actor._returnButton) {
+                actor._returnButton.fake_release();
+                actor._returnButton.reactive = false;
+                actor._returnButton.can_focus = false;
+            }
             visitActorTree(actor, child => {
                 if (child instanceof St.Button)
                     child.fake_release();

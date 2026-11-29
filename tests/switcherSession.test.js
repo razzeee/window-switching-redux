@@ -71,7 +71,7 @@ function createSession(t, action = Meta.KeyBindingAction.NONE) {
         _lastDirection: 1,
         _grab: {},
         _view: {
-            activateFocusedChevron: () => false,
+            activateFocusedScopeButton: () => false,
             setSelection: index => selections.push(index),
             enterGroup: app => groupChanges.push(app),
             leaveGroup: () => groupChanges.push(null),
@@ -125,7 +125,7 @@ for (const [action, direction, state] of [
         for (const key of keys.filter(key => key !== 'x')) {
             test(`switch action ${direction} wins over ${key}, entered group ${entered}`, t => {
                 const {session, application, selections, groupChanges, finishes, lookups} = createSession(t, action);
-                session._view.activateFocusedChevron = () => assert.fail('binding must win over focused chevron');
+                session._view.activateFocusedScopeButton = () => assert.fail('binding must win over focused chevron');
                 session._selectedIndex = session._targets.findIndex(target => target.kind === 'app-group');
                 if (entered)
                     session._enterGroup();
@@ -170,7 +170,7 @@ for (const key of ['Return', 'KP_Enter', 'ISO_Enter', 'space']) {
         const {session, finishes} = createSession(t);
         session._modifierMask = 0;
         let activated = 0;
-        session._view.activateFocusedChevron = () => { activated++; return true; };
+        session._view.activateFocusedScopeButton = () => { activated++; return true; };
         press(session, key);
         assert.equal(activated, 1);
         assert.deepEqual(finishes, []);
@@ -182,13 +182,13 @@ for (const key of ['Return', 'KP_Enter', 'ISO_Enter', 'space']) {
             if (entered)
                 session._enterGroup(application);
             groupChanges.length = 0;
-            session._view.activateFocusedChevron = () => {
+            session._view.activateFocusedScopeButton = () => {
                 if (entered)
                     session._leaveGroup();
                 else
                     session._enterGroup(application);
                 // Scope changes restore target focus, so later confirmation would commit.
-                session._view.activateFocusedChevron = () => false;
+                session._view.activateFocusedScopeButton = () => false;
                 return true;
             };
             press(session, key);

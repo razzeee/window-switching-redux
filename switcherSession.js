@@ -340,7 +340,7 @@ class SwitcherSession extends St.Widget {
             // Chevron activation restores target focus; a held key must not confirm that target.
             if (event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)
                 return Clutter.EVENT_STOP;
-            if (!this._view.activateFocusedChevron())
+            if (!this._view.activateFocusedScopeButton())
                 this._finish(true, false, event.get_time());
             return Clutter.EVENT_STOP;
         }

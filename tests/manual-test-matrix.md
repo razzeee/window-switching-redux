@@ -54,17 +54,17 @@ result and relevant journal excerpt for every failure.
 | Collapsed group with one grouped window | No down-chevron appears; the selected group label sits below the app icon without a gap for the arrow | Not run |
 | Collapsed group with two or more grouped windows | A clickable down-chevron appears below the app icon; the selected group label sits below the chevron | Not run |
 | Multi-window group icon | The app icon and chevron are centered beneath the complete preview cluster | Not run |
-| Enter group by key/chevron | Group windows form a centered grid; surrounding targets move to the edges | Not run |
-| Accessible selection and scope | Selected target has key focus; edge targets remain visible but inactive and unfocusable; inactive chevrons are hidden | Not run |
+| Enter group by key/chevron | Group windows form centered overview-style rows; surrounding targets dim in place | Not run |
+| Accessible selection and scope | Selected target has key focus; background targets remain visible but inactive and unfocusable | Not run |
 | Accessible chevron focus and held confirmation | Focus alone preserves scope; Enter/Space operates the visible chevron once; holding the key does not activate a window | Not run |
 | Orca navigation and confirmation | Names, selected target and group context are announced; confirmation activates the announced destination | Not run |
-| Entered group window title | The selected title fades in near its destination instead of flying from outside the gallery | Not run |
-| Leave group by key/chevron | Full frozen composition returns and the selected group title fades in near its destination | Not run |
+| Entered group window title | Every member shows its title, including when keyboard selection changes | Not run |
+| Leave group by Up or background click | Full frozen composition returns and the selected group title fades in near its destination | Not run |
 | Left/Right traversal | Wraps backward/forward within the current navigation scope | Not run |
-| Entered group chrome | Up-chevron appears above the centered app icon | Not run |
+| Entered group chrome | Each preview has an overlapping app icon; only the selected preview has a focus outline | Not run |
 | Reverse group transition | Geometry continues from its interpolated position without jumping | Not run |
 | Single representation through group transition | Each window keeps the same live preview | Not run |
-| Interrupt edge transition | Reversing, committing, or cancelling leaves no jumps or stale source suppression | Not run |
+| Interrupt group transition | Reversing, committing, or cancelling leaves no jumps or stale source suppression | Not run |
 | Close entered group window | Gallery rebalances and scoped selection advances | Not run |
 | Close final entered window | Full composition returns without stale actors or chevrons | Not run |
 | Animations disabled | Enter, leave, and removal apply synchronously | Not run |
