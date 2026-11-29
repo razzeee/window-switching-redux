@@ -133,6 +133,12 @@ for (const [action, direction, state] of [
                     session._enterGroup();
                 selections.length = 0;
                 groupChanges.length = 0;
+                if (key === 'Escape') {
+                    press(session, key, state);
+                    assert.deepEqual(finishes, entered ? [] : [[false, false, 1234]]);
+                    assert.deepEqual(groupChanges, entered ? [null] : []);
+                    return;
+                }
                 const scope = entered
                     ? session._view.groupOrder
                     : getTopLevelIndices(session._targets);

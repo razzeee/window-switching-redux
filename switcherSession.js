@@ -37,7 +37,6 @@ class SwitcherSession extends St.Widget {
         this._targets = targets;
         this._selectedIndex = getInitialSelection(targets, startingWindow, direction);
         this._enteredApplication = null;
-        this._startingWindow = startingWindow;
         this._lastDirection = direction;
         this._modifierMask = primaryModifier(modifierMask);
         this._timestamp = timestamp;
@@ -55,16 +54,14 @@ class SwitcherSession extends St.Widget {
         this.set_size(global.stage.width, global.stage.height);
         Main.uiGroup.add_child(this);
 
-        this._view = new SwitcherView(
-            this._targets,
-            this._startingWindow,
-            (index, timestamp) => this._confirmIndex(index, timestamp),
-            application => this._enterGroup(application),
-            () => this._leaveGroup(),
-            (index, event) => this._onPointerMotion(index, event),
-            index => this._selectIndex(index),
-            index => this._requestClose(index));
-        this._startingWindow = null;
+        this._view = new SwitcherView(this._targets, {
+            confirmTarget: (index, timestamp) => this._confirmIndex(index, timestamp),
+            enterGroupRequested: application => this._enterGroup(application),
+            leaveGroupRequested: () => this._leaveGroup(),
+            pointerMoved: (index, event) => this._onPointerMotion(index, event),
+            targetFocused: index => this._selectIndex(index),
+            closeRequested: index => this._requestClose(index),
+        });
         this.add_child(this._view);
         this._view.build();
         this._connectWindowSignals();
@@ -83,8 +80,7 @@ class SwitcherSession extends St.Widget {
         this._dialogSignal = global.display.connect('window-created', (_display, dialog) => {
             const parent = dialog.get_transient_for();
             if (this._closeRequests.has(parent)) {
-                this._finish(false, true);
-                Main.activateWindow(dialog, global.get_current_time());
+                this._focusCloseConfirmation(dialog);
             } else if (dialog.is_attached_dialog() && this._windowSignals.has(parent)) {
                 this._view.refreshCloseButton();
             }
@@ -209,7 +205,8 @@ class SwitcherSession extends St.Widget {
                     target.application === previousApplication);
                 const topLevelIndices = getTopLevelIndices(this._targets);
                 const previousTopLevel = getTopLevelIndices(previousTargets);
-                this._selectedIndex = getScopedRemovalSelection(
+                const appWindows = topLevelIndices.filter(index => this._targets[index].application === previousApplication);
+                this._selectedIndex = appWindows.length === 1 ? appWindows[0] : getScopedRemovalSelection(
                     previousTargets,
                     this._targets,
                     previousGroupIndex,
@@ -304,6 +301,11 @@ class SwitcherSession extends St.Widget {
             this._finish(true, false, timestamp);
     }
 
+    _focusCloseConfirmation(window) {
+        this._finish(false, true);
+        Main.activateWindow(window, global.get_current_time());
+    }
+
     _requestClose(index) {
         if (this._grab === null || index !== this._selectedIndex)
             return;
@@ -314,8 +316,7 @@ class SwitcherSession extends St.Widget {
         // time to close normally before handing input back to its own window.
         const timer = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 1000, () => {
             this._closeRequests.delete(window);
-            this._finish(false, true);
-            Main.activateWindow(window, global.get_current_time());
+            this._focusCloseConfirmation(window);
         });
         this._closeRequests.set(window, timer);
         this._lastDirection = 1;
@@ -377,6 +378,15 @@ class SwitcherSession extends St.Widget {
             this.advance(backwards ? -1 : 1);
             return Clutter.EVENT_STOP;
         }
+        if (symbol === Clutter.KEY_Escape) {
+            if (!(event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)) {
+                if (this._enteredApplication !== null)
+                    this._leaveGroup();
+                else
+                    this._finish(false, false, event.get_time());
+            }
+            return Clutter.EVENT_STOP;
+        }
         const action = global.display.get_keybinding_action(
             event.get_key_code(), event.get_state());
         if (action === Meta.KeyBindingAction.SWITCH_APPLICATIONS) {
@@ -388,15 +398,6 @@ class SwitcherSession extends St.Widget {
             return Clutter.EVENT_STOP;
         }
 
-        if (symbol === Clutter.KEY_Escape) {
-            if (!(event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)) {
-                if (this._enteredApplication !== null)
-                    this._leaveGroup();
-                else
-                    this._finish(false, false, event.get_time());
-            }
-            return Clutter.EVENT_STOP;
-        }
         if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter || symbol === Clutter.KEY_ISO_Enter || symbol === Clutter.KEY_space) {
             // Chevron activation restores target focus; a held key must not confirm that target.
             if (event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)
@@ -432,7 +433,6 @@ class SwitcherSession extends St.Widget {
         }
         this._targets = Object.freeze([]);
         this._enteredApplication = null;
-        this._startingWindow = null;
         this._onFinished = null;
         this._pointerPosition = null;
         super.destroy();

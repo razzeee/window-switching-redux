@@ -124,7 +124,7 @@ function destinationForSurface(record, surface, geometry) {
 
 export const SwitcherView = GObject.registerClass(
 class SwitcherView extends St.Widget {
-    _init(targets, startingWindow, confirmTarget, enterGroupRequested, leaveGroupRequested, pointerMoved, targetFocused, closeRequested) {
+    _init(targets, {confirmTarget, enterGroupRequested, leaveGroupRequested, pointerMoved, targetFocused, closeRequested}) {
         super._init({
             style_class: 'window-switching-redux',
             accessible_role: Atk.Role.MENU,
@@ -972,7 +972,8 @@ class SwitcherView extends St.Widget {
                     x: frame.x + (left ? 0 : frame.width) - width / 2,
                     y: frame.y - height / 2,
                 }, animate, duration);
-                button.visible = actor.can_focus && index === this._selectedIndex && this._canClose(target);
+                if (index === this._selectedIndex)
+                    this.refreshCloseButton();
                 actor.reactive = active;
                 actor._selectionLabel.reactive = active;
                 const showIcon = target.kind === 'direct-window' || member;
@@ -1112,8 +1113,7 @@ class SwitcherView extends St.Widget {
         this.set_child_above_sibling(selected, null);
         selected._selectionLabel.visible = true;
         const target = this._targets[index];
-        if (selected._closeButton)
-            selected._closeButton.visible = selected.can_focus && this._canClose(target);
+        this.refreshCloseButton();
         const geometryIsMoving = [selected, selected._selectionLabel].some(actor =>
             ['x', 'y', 'width', 'height']
                 .some(property => actor.get_transition(property) !== null));

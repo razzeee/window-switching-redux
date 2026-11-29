@@ -19,7 +19,7 @@ function assertDesktopStack(view, windows, phase) {
         throw new Error(`${phase}: previews put a background window above the desktop's foreground window`);
 }
 
-export async function testDesktopStacking(extension, records) {
+export async function testDesktopStacking(extension, records, viewCallbacks) {
     const {SwitcherView} = await import(extension.dir.get_child('switcherView.js').get_uri());
     const {buildTraversal} = await import(extension.dir.get_child('windowModel.js').get_uri());
     const pair = records.slice(0, 2);
@@ -32,7 +32,7 @@ export async function testDesktopStacking(extension, records) {
         Main.activateWindow(windows[0]);
         await Scripting.sleep(300);
         const targets = buildTraversal(pair, 4);
-        view = new SwitcherView(targets, windows[0], () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         Main.uiGroup.add_child(view);
         view.build();
         assertDesktopStack(view, windows, 'Entrance');
@@ -52,7 +52,7 @@ export async function testDesktopStacking(extension, records) {
         view.destroy();
         view = null;
 
-        view = new SwitcherView(targets, windows[0], () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         Main.uiGroup.add_child(view);
         view.build();
         // Reproduce an exit that interrupts entrance, as with a quick Alt+Tab.

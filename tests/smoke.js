@@ -17,6 +17,9 @@ import {testLifecycle} from './lifecycle.js';
 import {testPresentation} from './presentation.js';
 import {testDesktopStacking} from './stacking.js';
 
+const noop = () => {};
+const viewCallbacks = {confirmTarget: noop, enterGroupRequested: noop, leaveGroupRequested: noop, pointerMoved: noop, targetFocused: noop, closeRequested: noop};
+
 function assert(condition, message) {
     if (!condition)
         throw new Error(message);
@@ -505,7 +508,17 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         await motion(x + 2, y);
         check(groupIndex, 'Real motion restores pointer selection');
         await key(Clutter.KEY_Return);
-        check(session._view.groupOrder[0], 'Enter group keeps keyboard selection with stationary pointer');
+        // The helper windows have equal heights. Read their settled positions,
+        // independently of the order supplied by the layout to the session.
+        const visual = targets.flatMap((target, index) => target.kind === 'grouped-window' && target.application === targets[groupIndex].application ? [index] : []);
+        const actors = session._view._targetActors;
+        visual.sort((a, b) => actors[a].y - actors[b].y || actors[a].x - actors[b].x);
+        assert(actors[visual.at(-1)].y > actors[visual[0]].y, 'Group navigation fixture spans multiple rows');
+        for (const index of visual) {
+            check(index, 'Group traversal follows the displayed row');
+            await key(Clutter.KEY_Right);
+        }
+        check(visual[0], 'Group traversal wraps to top left');
         for (const [index, target] of targets.entries()) {
             if (target.kind === 'direct-window' || target.application !== targets[groupIndex].application) {
                 const actor = session._view._targetActors[index];
@@ -762,14 +775,14 @@ export async function run() {
         await Scripting.waitLeisure();
         // A group is eligible only beyond the four recent direct-window slots.
         // Scripting's convenience wrappers log and swallow D-Bus failures instead of rejecting.
-        for (let i = 0; i < 7; i++)
+        for (let i = 0; i < 10; i++)
             await helper.CreateWindowAsync(640 + i * 20, 480, false, false, false, false);
         await helper.WaitWindowsAsync();
         Main.overview.hide();
         await Scripting.waitLeisure();
         const targets = extension.stateObj._controller._snapshot();
         await testPresentation(extension, targets[0].window);
-        await testDesktopStacking(extension, targets.filter(target => target.kind !== 'app-group'));
+        await testDesktopStacking(extension, targets.filter(target => target.kind !== 'app-group'), viewCallbacks);
         const groupIndex = targets.findIndex(target => target.kind === 'app-group' && target.windows.length >= 2);
         assert(groupIndex >= 0, 'Helper windows must form a real application group');
         const childIndex = targets.findIndex(target =>
@@ -777,7 +790,7 @@ export async function run() {
         assert(childIndex >= 0, 'Helper group must contain a preview');
         const startingWindow = targets[childIndex].window;
         const workArea = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
-        view = new SwitcherView(targets, startingWindow, () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         Main.uiGroup.add_child(view);
         view.build();
         await Scripting.sleep(300);
@@ -826,14 +839,14 @@ export async function run() {
         console.log('PASS: set_hover adds no independent outline; hovered preview rebuild/destroy is safe');
 
         const pointerWorkArea = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
-        view = new SwitcherView(targets, null, () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         Main.uiGroup.add_child(view);
         view.build();
         assertWorkArea(view, pointerWorkArea);
         console.log(`PASS: pointer work area and backdrop with and without a starting window (${Main.layoutManager.monitors.length} monitor(s))`);
         view.destroy();
         view = null;
-        view = new SwitcherView(targets, startingWindow, () => {}, () => {}, () => {}, () => {}, () => {});
+        view = new SwitcherView(targets, viewCallbacks);
         view.style = 'font-size: 64pt;';
         Main.uiGroup.add_child(view);
         view.build();

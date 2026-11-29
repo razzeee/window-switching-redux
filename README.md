@@ -88,7 +88,7 @@ accelerators. `Alt+Esc` is unchanged.
 | Esc at the top level | Cancel switching |
 
 Return, keypad Enter, and ISO Enter all work as confirmation keys. Configured
-switching shortcuts take precedence except for Tab, Shift+Tab, Left and Right inside a group. A shortcut without a
+switching shortcuts take precedence except for Esc in either scope and Tab, Shift+Tab, Left and Right inside a group. A shortcut without a
 modifier leaves the switcher open until you confirm or cancel; there is no timeout.
 
 Keyboard and pointer share one selection. After hovering a target, keyboard

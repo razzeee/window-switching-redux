@@ -57,9 +57,8 @@ for (const focusedMonitor of [0, 1, -1, null]) {
         let pointerMonitor = focusedMonitor === 1 ? 0 : 1;
         globalThis.stage = {width: 3840, height: 1880};
         globalThis.display = {get_current_monitor: () => pointerMonitor};
-        const startingWindow = focusedMonitor === null ? null : {get_monitor: () => focusedMonitor};
         const view = Object.create(SwitcherView.prototype);
-        view._init([], startingWindow, () => {}, () => {}, () => {}, () => {});
+        view._init([], {});
         const expected = pointerMonitor;
         assert.deepEqual(view._workArea, areas[expected]);
 

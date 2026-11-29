@@ -32,8 +32,8 @@ export class Widget {
     }
 }
 export class SwitcherView {
-    constructor(targets, startingWindow, activate, enter, leave, hover, focus) {
-        Object.assign(this, {targets, startingWindow, activate, enter, leave, hover, focus, destroyCount: 0, calls: []});
+    constructor(targets, {confirmTarget: activate, pointerMoved: hover, targetFocused: focus}) {
+        Object.assign(this, {targets, activate, hover, focus, destroyCount: 0, calls: []});
         state.view = this;
     }
     build() { this.calls.push(['build']); }
@@ -165,7 +165,6 @@ for (const synchronous of [false, true]) {
         assert.equal(callbacks, 1);
         assert.equal(destroy.mock.callCount(), 1);
         assert.equal(session._enteredApplication, null);
-        assert.equal(session._startingWindow, null);
         assert.deepEqual(session._targets, []);
         assert.equal(session._pointerPosition, null);
         assert.deepEqual(state.calls.slice(-2), ['finished', 'native-destroy']);

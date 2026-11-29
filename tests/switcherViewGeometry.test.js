@@ -123,7 +123,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         '_geometryFor', '_enteredLayout', '_applyComposition', '_setActorProperties', '_rebasePreview', 'beginExit', '_clearActors',
         'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_positionLabel', '_positionWindowIcon', '_positionGroupChrome',
         '_createUnavailableTarget', '_createIcon', 'enterGroup', 'leaveGroup', '_setLateFadeProperties',
-        '_outlineRect', '_canClose', '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowTitles', 'setTargets']
+        '_outlineRect', '_canClose', 'refreshCloseButton', '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowTitles', 'setTargets']
         .concat(['_syncDesktopStack', '_followDesktopStack', '_disconnectDesktopStack', '_restackPickerPreviews'])
         .map(name => source.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join('\n');
     const View = new Function(...Object.keys(dependencies), `${functions}\nreturn class extends Actor {${methods}};`)(...Object.values(dependencies));
