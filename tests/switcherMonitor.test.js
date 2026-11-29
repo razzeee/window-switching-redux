@@ -13,6 +13,7 @@ const areas = [
 const modules = new Map([
     ['resource:///org/gnome/shell/ui/workspace.js', 'export class WorkspaceLayout {}'],
     ['./switcherPresentation.js', 'export class SwitcherPresentation {}'],
+    ['gi://Gio', 'export default {Settings: class {}}'],
     ['gi://Atk', 'export default {Role: {MENU: 1}}'],
     ['gi://Clutter', 'export default {ShaderEffect: class {}}'],
     ['gi://Cogl', 'export default {}'],
@@ -43,8 +44,8 @@ try {
     hooks.deregister();
 }
 
-for (const focusedMonitor of [0, 1, -1, null]) {
-    test(`view stays on the pointer display despite focused monitor ${focusedMonitor}`, t => {
+for (const initialMonitor of [0, 1]) {
+    test(`open switcher retains the work area of invocation monitor ${initialMonitor}`, t => {
         for (const property of ['stage', 'display']) {
             const previous = Object.getOwnPropertyDescriptor(globalThis, property);
             t.after(() => {
@@ -54,7 +55,7 @@ for (const focusedMonitor of [0, 1, -1, null]) {
                     delete globalThis[property];
             });
         }
-        let pointerMonitor = focusedMonitor === 1 ? 0 : 1;
+        let pointerMonitor = initialMonitor;
         globalThis.stage = {width: 3840, height: 1880};
         globalThis.display = {get_current_monitor: () => pointerMonitor};
         const view = Object.create(SwitcherView.prototype);

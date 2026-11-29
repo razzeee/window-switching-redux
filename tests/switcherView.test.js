@@ -66,7 +66,7 @@ test('accessible focus follows selection across collapsed and entered group scop
     }
     const view = {...implementation, set_child_above_sibling() {}, _targets: targets, _targetActors: actors,
         _selectedIndex: -1, _enteredApplication: null, _clickActions: [],
-        _build() {}, _themeContext: {connect() { return 1; }}};
+        _build() {}, _wmSettings: {connect() { return 1; }, get_string() { return ':close'; }}, _themeContext: {connect() { return 1; }}};
     const session = {_grab: {}, _targets: targets, _selectedIndex: -1, _enteredApplication: null,
         _view: view, _selectIndex: selectIndex};
     view._targetFocused = index => session._selectIndex(index);

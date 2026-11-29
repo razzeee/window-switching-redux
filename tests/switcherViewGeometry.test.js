@@ -165,6 +165,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         return actor;
     });
     const view = Object.assign(new View(), {
+        _wmSettings: Object.assign(new Actor(), {get_string() { return ':close'; }}), _buttonLayoutSignal: 0,
         _themeContext: theme, _themeScale: themeScale, _themeSignalId: 0, _desktopStackSignalId: 0,
         _windowSignals: new Map(),
         _pendingTitleLabels: new Set(), _titleLaterId: 0,

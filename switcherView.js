@@ -4,6 +4,7 @@
 
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
@@ -154,6 +155,8 @@ class SwitcherView extends St.Widget {
         this._geometryLaterId = 0;
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
         this._themeScale = this._themeContext.scale_factor;
+        this._wmSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'});
+        this._buttonLayoutSignal = 0;
         this._themeSignalId = 0;
         this._keyFocusSignalId = 0;
         this._desktopStackSignalId = 0;
@@ -169,6 +172,9 @@ class SwitcherView extends St.Widget {
     }
 
     build() {
+        this._buttonLayoutSignal = this._wmSettings.connect('changed::button-layout', () => this._queueGeometryRefresh());
+        // GSettings emits changed only for keys read since connecting.
+        this._wmSettings.get_string('button-layout');
         this._build();
         this._themeSignalId = this._themeContext.connect('changed', () => this._queueGeometryRefresh());
         this._keyFocusSignalId = global.stage.connect('notify::key-focus', () => {
@@ -227,6 +233,11 @@ class SwitcherView extends St.Widget {
             this._themeContext.disconnect(this._themeSignalId);
             this._themeSignalId = 0;
         }
+        if (this._buttonLayoutSignal !== 0) {
+            this._wmSettings.disconnect(this._buttonLayoutSignal);
+            this._buttonLayoutSignal = 0;
+        }
+        this._wmSettings = null;
         this._themeContext = null;
     }
 
@@ -298,7 +309,7 @@ class SwitcherView extends St.Widget {
         const [, height] = label.vfunc_get_preferred_height(-1);
         const lastY = this._workArea.y + this._workArea.height - parentY - height * chromeScale;
         if (y > lastY)
-            y = Math.max(this._workArea.y - parentY, Math.min(0, lastY));
+            y = Math.max(this._workArea.y - parentY, Math.min(layout.previewY ?? 0, lastY));
         const rect = {x: (previewWidth - width * chromeScale) / 2, y, width, height};
         if (titleOnly) {
             // Retarget the existing timeline without resetting its opacity or completion callback.
@@ -562,7 +573,7 @@ class SwitcherView extends St.Widget {
         actor._iconBin.visible = !isEntered;
         this._positionLabel(
             actor._selectionLabel,
-            {width: geometry.width, y: downChevronY + (showDown ? CHEVRON_SIZE + 16 : 8) * spacingScale, chromeScale, parentY: geometry.y}, animate);
+            {width: geometry.width, y: downChevronY + (showDown ? CHEVRON_SIZE + 16 : 8) * spacingScale, chromeScale, parentY: geometry.y, previewY: geometry.previewY}, animate);
     }
 
     _createClones(record, index, geometry, targetActor, initialPositions) {
@@ -790,11 +801,9 @@ class SwitcherView extends St.Widget {
             this.set_child_above_sibling(
                 this._targetActors[group.index], this._targetActors[group.index]._groupOutline);
         }
-        const target = this._targets[this._selectedIndex];
-        if (target && (this._enteredApplication === null
-            ? target.kind !== 'grouped-window'
-            : target.kind === 'grouped-window' && target.application === this._enteredApplication))
-            this.set_child_above_sibling(this._targetActors[this._selectedIndex], null);
+        const selected = this._targetActors[this._selectedIndex];
+        if (selected?.can_focus)
+            this.set_child_above_sibling(selected, null);
     }
 
     _beginEntrance() {
@@ -1031,16 +1040,16 @@ class SwitcherView extends St.Widget {
                 this._rebasePreview(entry, destination);
         }
         this._enteredApplication = application;
-        this._restackPickerPreviews();
         this._applyComposition(true, TRANSITION_TIME, false, entered);
+        this._restackPickerPreviews();
     }
 
     leaveGroup() {
         if (this._enteredApplication === null)
             return;
         this._enteredApplication = null;
-        this._restackPickerPreviews();
         this._applyComposition(true);
+        this._restackPickerPreviews();
     }
 
     setTargets(targets) {
