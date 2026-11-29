@@ -37,7 +37,7 @@ async function testLabel(view, index) {
     view.setSelection(index);
     const label = view._targetActors[index]._selectionLabel;
     label.text = 'i';
-    view._positionLabel(label, 600, 20, 1);
+    view._positionLabel(label, {width: 600, y: 20, chromeScale: 1});
     const shortWidth = label.width;
     const text = 'A much wider window title that must recover after a narrow preview';
     const probe = new St.Label({text, style_class: label.style_class});
@@ -49,25 +49,25 @@ async function testLabel(view, index) {
     label.text = text;
     const narrow = naturalWidth / 3;
     const wide = naturalWidth * 2;
-    view._positionLabel(label, narrow, 20, 1);
+    view._positionLabel(label, {width: narrow, y: 20, chromeScale: 1});
     assertNear(label.width, narrow, 'Short title grows to the narrow preview limit');
-    view._positionLabel(label, wide, 20, 0.75);
+    view._positionLabel(label, {width: wide, y: 20, chromeScale: 0.75});
     assertNear(label.width, naturalWidth, 'Wide preview restores intrinsic title width');
     assertNear(label.x, (wide - naturalWidth * 0.75) / 2, 'Scaled title is centered');
 
-    view._positionLabel(label, narrow, 20, 1);
+    view._positionLabel(label, {width: narrow, y: 20, chromeScale: 1});
     await Scripting.waitLeisure();
     assert(label.mapped, 'Label must be mapped for real Clutter animations');
     assert(St.Settings.get().enable_animations, 'Run smoke with animations enabled');
-    view._positionLabel(label, wide, 30, 0.75, true);
+    view._positionLabel(label, {width: wide, y: 30, chromeScale: 0.75}, true);
     assert(label.get_transition('width') !== null, 'Widening must create a real width transition');
     await Scripting.sleep(60);
     assert(label.width > narrow && label.width < naturalWidth, 'Widening reaches an intermediate width');
-    view._positionLabel(label, narrow, 20, 1, true);
+    view._positionLabel(label, {width: narrow, y: 20, chromeScale: 1}, true);
     await Scripting.sleep(300);
     await Scripting.waitLeisure();
     assertNear(label.width, narrow, 'Mid-animation reversal returns to narrow width');
-    view._positionLabel(label, wide, 30, 0.75, true);
+    view._positionLabel(label, {width: wide, y: 30, chromeScale: 0.75}, true);
     await Scripting.sleep(300);
     await Scripting.waitLeisure();
     assertNear(label.width, naturalWidth, 'Animated widening restores intrinsic width after reversal');
@@ -95,13 +95,13 @@ async function testTitleNotification(view) {
             const label = actor._selectionLabel;
             label.text = staleTitle;
             label.show();
-            view._positionLabel(label, 20, 20, 1);
+            view._positionLabel(label, {width: 20, y: 20, chromeScale: 1});
         }
         await Scripting.waitLeisure();
         const transitions = actors.map(actor => {
             const label = actor._selectionLabel;
             assert(label.mapped, 'Both title labels must be mapped for real transitions');
-            view._positionLabel(label, 1200, 30, 0.75, true);
+            view._positionLabel(label, {width: 1200, y: 30, chromeScale: 0.75}, true);
             label.opacity = 17;
             label.ease({opacity: 200, duration: 1000});
             const saved = new Map();
@@ -187,7 +187,7 @@ async function testInitialLabels(view) {
     });
     view.add_child(label);
     try {
-        view._positionLabel(label, 4000, 0, 1);
+        view._positionLabel(label, {width: 4000, y: 0, chromeScale: 1});
         const initialWidth = label.width;
         label.show();
         await Scripting.waitLeisure();

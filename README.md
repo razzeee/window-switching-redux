@@ -29,7 +29,7 @@ preserve aspect ratio and small windows can scale up. App icons use the same
 their original desktop painting is suppressed, then return on dismissal.
 
 Entering a group arranges its windows in overview-style rows over the dimmed
-grid. Each window shows its app icon; only the selected item shows its title.
+grid. Each window shows its app icon; only the selected window shows its title.
 Previews retain their native shadows. The focus outline sits 4 logical pixels
 outside the window frame, or outside all member frames for a collapsed stack.
 The selected window has an Overview-style close button unless it cannot close
@@ -88,7 +88,7 @@ accelerators. `Alt+Esc` is unchanged.
 | Esc at the top level | Cancel switching |
 
 Return, keypad Enter, and ISO Enter all work as confirmation keys. Configured
-switching shortcuts take precedence over navigation keys. A shortcut without a
+switching shortcuts take precedence except for Tab, Shift+Tab, Left and Right inside a group. A shortcut without a
 modifier leaves the switcher open until you confirm or cancel; there is no timeout.
 
 Keyboard and pointer share one selection. After hovering a target, keyboard

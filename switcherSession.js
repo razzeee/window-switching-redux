@@ -3,6 +3,7 @@
 // and can maintain this code.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
@@ -44,8 +45,9 @@ class SwitcherSession extends St.Widget {
         this._grab = null;
         this._view = null;
         this._windowSignals = new Map();
-        this._closeRequests = new Set();
+        this._closeRequests = new Map();
         this._dialogSignal = 0;
+        this._restackedSignal = 0;
         this._pointerPosition = global.get_pointer().slice(0, 2);
     }
 
@@ -56,7 +58,7 @@ class SwitcherSession extends St.Widget {
         this._view = new SwitcherView(
             this._targets,
             this._startingWindow,
-            (index, timestamp) => this._activateIndex(index, timestamp),
+            (index, timestamp) => this._confirmIndex(index, timestamp),
             application => this._enterGroup(application),
             () => this._leaveGroup(),
             (index, event) => this._onPointerMotion(index, event),
@@ -78,6 +80,16 @@ class SwitcherSession extends St.Widget {
     }
 
     _connectWindowSignals() {
+        this._dialogSignal = global.display.connect('window-created', (_display, dialog) => {
+            const parent = dialog.get_transient_for();
+            if (this._closeRequests.has(parent)) {
+                this._finish(false, true);
+                Main.activateWindow(dialog, global.get_current_time());
+            } else if (dialog.is_attached_dialog() && this._windowSignals.has(parent)) {
+                this._view.refreshCloseButton();
+            }
+        });
+        this._restackedSignal = global.display.connect('restacked', () => this._view.refreshCloseButton());
         const windows = new Set();
         for (const target of this._targets) {
             if (target.kind === 'app-group') {
@@ -99,6 +111,12 @@ class SwitcherSession extends St.Widget {
             global.display.disconnect(this._dialogSignal);
             this._dialogSignal = 0;
         }
+        if (this._restackedSignal !== 0) {
+            global.display.disconnect(this._restackedSignal);
+            this._restackedSignal = 0;
+        }
+        for (const timer of this._closeRequests.values())
+            GLib.source_remove(timer);
         this._closeRequests.clear();
         if (this._grab !== null) {
             const grab = this._grab;
@@ -158,7 +176,10 @@ class SwitcherSession extends St.Widget {
     }
 
     _removeWindow(window) {
-        this._closeRequests.delete(window);
+        if (this._closeRequests.has(window)) {
+            GLib.source_remove(this._closeRequests.get(window));
+            this._closeRequests.delete(window);
+        }
         const signal = this._windowSignals.get(window);
         if (signal !== undefined) {
             window.disconnect(signal);
@@ -274,7 +295,7 @@ class SwitcherSession extends St.Widget {
         return Clutter.EVENT_PROPAGATE;
     }
 
-    _activateIndex(index, timestamp) {
+    _confirmIndex(index, timestamp) {
         if (!this._selectIndex(index))
             return;
         if (this._targets[this._selectedIndex].kind === 'app-group')
@@ -287,15 +308,16 @@ class SwitcherSession extends St.Widget {
         if (this._grab === null || index !== this._selectedIndex)
             return;
         const {window} = this._targets[index];
-        this._closeRequests.add(window);
-        if (this._dialogSignal === 0) {
-            this._dialogSignal = global.display.connect('window-created', (_display, dialog) => {
-                if (this._closeRequests.has(dialog.get_transient_for())) {
-                    this._finish(false, true);
-                    Main.activateWindow(dialog, global.get_current_time());
-                }
-            });
-        }
+        if (this._closeRequests.has(window))
+            return;
+        // In-window confirmations do not create a Meta.Window. Give the client
+        // time to close normally before handing input back to its own window.
+        const timer = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 1000, () => {
+            this._closeRequests.delete(window);
+            this._finish(false, true);
+            Main.activateWindow(window, global.get_current_time());
+        });
+        this._closeRequests.set(window, timer);
         this._lastDirection = 1;
         window.delete(global.get_current_time());
     }
@@ -348,6 +370,13 @@ class SwitcherSession extends St.Widget {
     vfunc_key_press_event(event) {
         if (this._grab === null)
             return Clutter.EVENT_STOP;
+        const symbol = event.get_key_symbol();
+        if (this._enteredApplication !== null && [Clutter.KEY_Right, Clutter.KEY_Left, Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab].includes(symbol)) {
+            const backwards = symbol === Clutter.KEY_Left || symbol === Clutter.KEY_ISO_Left_Tab ||
+                (symbol === Clutter.KEY_Tab && (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0);
+            this.advance(backwards ? -1 : 1);
+            return Clutter.EVENT_STOP;
+        }
         const action = global.display.get_keybinding_action(
             event.get_key_code(), event.get_state());
         if (action === Meta.KeyBindingAction.SWITCH_APPLICATIONS) {
@@ -359,7 +388,6 @@ class SwitcherSession extends St.Widget {
             return Clutter.EVENT_STOP;
         }
 
-        const symbol = event.get_key_symbol();
         if (symbol === Clutter.KEY_Escape) {
             if (!(event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)) {
                 if (this._enteredApplication !== null)
@@ -374,12 +402,7 @@ class SwitcherSession extends St.Widget {
             if (event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)
                 return Clutter.EVENT_STOP;
             if (!this._view.activateFocusedScopeButton())
-                this._activateIndex(this._selectedIndex, event.get_time());
-            return Clutter.EVENT_STOP;
-        }
-        if (this._enteredApplication !== null && (symbol === Clutter.KEY_Tab || symbol === Clutter.KEY_ISO_Left_Tab)) {
-            const backwards = symbol === Clutter.KEY_ISO_Left_Tab || (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0;
-            this.advance(backwards ? -1 : 1);
+                this._confirmIndex(this._selectedIndex, event.get_time());
             return Clutter.EVENT_STOP;
         }
         if (symbol === Clutter.KEY_Right) {

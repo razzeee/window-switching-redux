@@ -51,7 +51,7 @@ an individual target or a group. Releasing the switching modifier on a group act
 _Avoid_: Item, entry
 
 **Selection**:
-The single highlighted target that will be activated on confirmation. Keyboard
+The single highlighted target. Confirming a window activates it; confirming a group opens it. Keyboard
 navigation and pointer movement update the same selection. The next keyboard
 move continues from the pointer-selected target. A stationary pointer does not
 change selection when the presentation moves beneath it.

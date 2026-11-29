@@ -199,7 +199,7 @@ test('group composition makes only the active scope chevron focusable and keeps 
     const button = () => ({set_size() {}, set_position() {}, show() { this.visible = true; }, hide() { this.visible = false; }, fake_release() {}});
     const actor = {_downChevron: button(), _returnButton: button(), _groupOutline: {}, _iconBin: {}, _selectionLabel: {},
         add_accessible_state() {}, remove_accessible_state() {}};
-    const view = {_themeScale: 2, _workArea: {}, _positionLabel(label, _width, y) { label.y = y; },
+    const view = {_themeScale: 2, _workArea: {}, _outlineRect() { return {}; }, _positionLabel(label, {y}) { label.y = y; },
         _setActorProperties(target, properties, _animate, _duration, complete = null) {
             Object.assign(target, properties);
             complete?.();
@@ -240,11 +240,11 @@ test('hidden label sizing applies style before querying unconstrained intrinsic 
         },
     };
     const view = {_workArea: {y: 0, height: 600}, _setActorProperties: (actor, properties) => Object.assign(actor, properties)};
-    positionLabel.call(view, label, 80, 20, 1);
+    positionLabel.call(view, label, {width: 80, y: 20, chromeScale: 1});
     assert.equal(label.width, 80);
     assert.equal(label.height, 96, 'saved explicit height is replaced by current styled height');
     styled = false;
-    positionLabel.call(view, label, 400, 30, 0.75);
+    positionLabel.call(view, label, {width: 400, y: 30, chromeScale: 0.75});
     assert.equal(label.width, 240);
     assert.equal(label.x, 110);
 });
