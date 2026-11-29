@@ -15,7 +15,7 @@ import {WorkspaceLayout} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {
     calculateEnteredLayout,
     calculateFullLayout,
-    frameInPreview,
+    rectInPreview,
     CHEVRON_SIZE,
     ICON_SIZE,
 } from './switcherLayout.js';
@@ -108,16 +108,12 @@ function recordBounds(record) {
 
 function destinationForSurface(record, surface, geometry) {
     const bounds = recordBounds(record);
-    const sourceRect = surface.get_buffer_rect();
-    const scale = Math.min(geometry.width / bounds.width, geometry.height / bounds.height);
+    const {x: dx, y: dy, width, height} = rectInPreview(bounds, geometry, surface.get_buffer_rect());
     const angle = (geometry.rotation ?? 0) * Math.PI / 180;
-    const dx = (sourceRect.x - bounds.x) * scale;
-    const dy = (sourceRect.y - bounds.y) * scale;
     return {
         x: geometry.x + dx * Math.cos(angle) - dy * Math.sin(angle),
         y: geometry.y + dx * Math.sin(angle) + dy * Math.cos(angle),
-        width: sourceRect.width * scale,
-        height: sourceRect.height * scale,
+        width, height,
         rotation: geometry.rotation ?? 0,
     };
 }
@@ -152,7 +148,7 @@ class SwitcherView extends St.Widget {
                     this._queueGeometryRefresh();
                 }
             });
-        this._windowTitleSignals = new Map();
+        this._windowSignals = new Map();
         this._pendingTitleLabels = new Set();
         this._titleLaterId = 0;
         this._geometryLaterId = 0;
@@ -300,9 +296,13 @@ class SwitcherView extends St.Widget {
         const [, naturalWidth] = label.vfunc_get_preferred_width(-1);
         const width = Math.min(previewWidth / chromeScale, naturalWidth);
         const [, height] = label.vfunc_get_preferred_height(-1);
+        const lastY = this._workArea.y + this._workArea.height - parentY - height * chromeScale;
+        if (y > lastY)
+            y = Math.max(this._workArea.y - parentY, Math.min(0, lastY));
+        const rect = {x: (previewWidth - width * chromeScale) / 2, y, width, height};
         if (titleOnly) {
             // Retarget the existing timeline without resetting its opacity or completion callback.
-            for (const [property, value] of Object.entries({x: (previewWidth - width * chromeScale) / 2, width, height})) {
+            for (const [property, value] of Object.entries(rect)) {
                 const transition = label.get_transition(property);
                 if (transition !== null)
                     transition.set_to(value);
@@ -311,14 +311,8 @@ class SwitcherView extends St.Widget {
             }
             return;
         }
-        const lastY = this._workArea.y + this._workArea.height - parentY - height * chromeScale;
-        if (y > lastY)
-            y = Math.max(this._workArea.y - parentY, Math.min(0, lastY));
         this._setActorProperties(label, {
-            x: (previewWidth - width * chromeScale) / 2,
-            y,
-            width,
-            height,
+            ...rect,
             scale_x: chromeScale,
             scale_y: chromeScale,
         }, animate);
@@ -370,7 +364,7 @@ class SwitcherView extends St.Widget {
         this._excludeButton(clickAction, button);
         this._chromeActors.push(actor);
         this._targetActors[index] = actor;
-        if (!this._windowTitleSignals.has(target.window)) {
+        if (!this._windowSignals.has(target.window)) {
             const signal = target.window.connect('notify::title', () => {
                 const title = target.window.get_title();
                 this._targets.forEach((candidate, targetIndex) => {
@@ -383,7 +377,10 @@ class SwitcherView extends St.Widget {
                     this._queueTitleRefresh(targetActor._selectionLabel);
                 });
             });
-            this._windowTitleSignals.set(target.window, signal);
+            const refreshFrame = () => this._queueGeometryRefresh();
+            this._windowSignals.set(target.window, [signal,
+                target.window.connect('position-changed', refreshFrame),
+                target.window.connect('size-changed', refreshFrame)]);
         }
     }
 
@@ -400,15 +397,17 @@ class SwitcherView extends St.Widget {
         });
     }
 
-    _disconnectWindowTitles() {
+    _disconnectWindowSignals() {
         if (this._titleLaterId !== 0) {
             global.compositor.get_laters().remove(this._titleLaterId);
             this._titleLaterId = 0;
         }
         this._pendingTitleLabels.clear();
-        for (const [window, signal] of this._windowTitleSignals)
-            window.disconnect(signal);
-        this._windowTitleSignals.clear();
+        for (const [window, signals] of this._windowSignals) {
+            for (const signal of signals)
+                window.disconnect(signal);
+        }
+        this._windowSignals.clear();
     }
 
     _positionWindowIcon(actor, geometry, animate) {
@@ -961,7 +960,7 @@ class SwitcherView extends St.Widget {
                     actor, geometry, entered !== null, isEntered, target.windows.length,
                     animate, duration, lateChrome);
             } else {
-                const frame = frameInPreview(recordBounds(target), geometry);
+                const frame = rectInPreview(recordBounds(target), geometry);
                 this._setActorProperties(actor._selectionActor, this._outlineRect(frame.x, frame.y, frame.width, frame.height), animate, duration);
                 const button = actor._closeButton;
                 button.ensure_style();
@@ -1137,7 +1136,7 @@ class SwitcherView extends St.Widget {
     }
 
     beginExit(onComplete) {
-        this._disconnectWindowTitles();
+        this._disconnectWindowSignals();
         this._disconnectKeyFocus();
         this._disconnectTheme();
         this._disconnectSourceGeometry();
@@ -1249,7 +1248,7 @@ class SwitcherView extends St.Widget {
 
     _clearActors(preservePreviews = false) {
         this._disconnectDesktopStack();
-        this._disconnectWindowTitles();
+        this._disconnectWindowSignals();
         this._disconnectSourceGeometry();
         if (!preservePreviews && this._presentation !== null)
             this._presentation.retain(new Set());

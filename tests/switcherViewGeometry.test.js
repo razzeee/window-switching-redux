@@ -123,7 +123,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
         '_geometryFor', '_enteredLayout', '_applyComposition', '_setActorProperties', '_rebasePreview', 'beginExit', '_clearActors',
         'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_positionLabel', '_positionWindowIcon', '_positionGroupChrome',
         '_createUnavailableTarget', '_createIcon', 'enterGroup', 'leaveGroup', '_setLateFadeProperties',
-        '_outlineRect', '_canClose', 'refreshCloseButton', '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowTitles', 'setTargets']
+        '_outlineRect', '_canClose', 'refreshCloseButton', '_createWindowTarget', '_queueTitleRefresh', '_disconnectWindowSignals', 'setTargets']
         .concat(['_syncDesktopStack', '_followDesktopStack', '_disconnectDesktopStack', '_restackPickerPreviews'])
         .map(name => source.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join('\n');
     const View = new Function(...Object.keys(dependencies), `${functions}\nreturn class extends Actor {${methods}};`)(...Object.values(dependencies));
@@ -166,7 +166,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
     });
     const view = Object.assign(new View(), {
         _themeContext: theme, _themeScale: themeScale, _themeSignalId: 0, _desktopStackSignalId: 0,
-        _windowTitleSignals: new Map(),
+        _windowSignals: new Map(),
         _pendingTitleLabels: new Set(), _titleLaterId: 0,
         _targets: targets, _targetActors: targetActors, _cloneEntries: [], _sourceGeometrySignals: new Map(), _geometryLaterId: 0,
         _selectedIndex: entered ? 2 : 0, _enteredApplication: entered ? application : null, _entranceTargetIndex: -1,
@@ -248,6 +248,17 @@ test('focus clears the parent frame rather than its shadow buffer or attached di
     view.destroy();
 });
 
+test('frame changes inside an unchanged buffer reposition the focus outline', () => {
+    const {view, parent, record, flush} = fixture();
+    const outline = view._targetActors[0]._selectionActor;
+    const original = outline.width;
+    parent.frameRect = {...parent.bufferRect, width: parent.bufferRect.width - 40};
+    record.window.emit('size-changed');
+    flush();
+    assert.ok(outline.width < original);
+    view.destroy();
+});
+
 test('expanded members sit above the dimmer and collapse beneath the group icon', () => {
     const {view} = fixture({entered: true});
     view._restackPickerPreviews();
@@ -290,7 +301,7 @@ test('title changes update grouped window names and remeasure labels without reb
         assert.equal(actor.accessible_name, 'Updated title');
         assert.equal(actor._selectionLabel.visible, true);
     }
-    assert.equal(record.window.signals.size, 1);
+    assert.equal(record.window.signals.size, 3);
     assert.equal(pending.size, 1);
     flush();
     for (const actor of actors) {
@@ -368,7 +379,7 @@ test('target rebuild replaces title subscriptions and cancels pending title meas
     assert.equal(pending.size, 1);
     view.setTargets([record]);
     assert.equal(pending.size, 0);
-    assert.equal(record.window.signals.size, 1);
+    assert.equal(record.window.signals.size, 3);
     const replacement = view._targetActors[0];
     assert.notEqual(replacement, obsolete);
     assert.equal(replacement._selectionLabel.text, 'Before rebuild');

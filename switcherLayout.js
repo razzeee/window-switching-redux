@@ -56,12 +56,12 @@ function fit(bounds, cell, clearance, themeScale, stack = false) {
     };
 }
 
-export function frameInPreview(bounds, geometry) {
-    if (!bounds.frame)
+export function rectInPreview(bounds, geometry, rect = bounds.frame) {
+    if (!rect)
         return {x: 0, y: 0, width: geometry.width, height: geometry.height};
     const scale = Math.min(geometry.width / bounds.width, geometry.height / bounds.height);
-    return {x: (bounds.frame.x - bounds.x) * scale, y: (bounds.frame.y - bounds.y) * scale,
-        width: bounds.frame.width * scale, height: bounds.frame.height * scale};
+    return {x: (rect.x - bounds.x) * scale, y: (rect.y - bounds.y) * scale,
+        width: rect.width * scale, height: rect.height * scale};
 }
 
 function groupChrome(cell, previewHeight, themeScale) {
@@ -106,7 +106,7 @@ export function calculateFullLayout(targets, workArea, getBounds, themeScale = 1
             const rectangles = children.map(child => {
                 const geometry = geometries.get(child.index);
                 const angle = geometry.rotation * Math.PI / 180;
-                const frame = frameInPreview(getBounds(child.target), geometry);
+                const frame = rectInPreview(getBounds(child.target), geometry);
                 const x = geometry.x + frame.x * Math.cos(angle) - frame.y * Math.sin(angle);
                 const y = geometry.y + frame.x * Math.sin(angle) + frame.y * Math.cos(angle);
                 const dx = frame.width * Math.cos(angle);
