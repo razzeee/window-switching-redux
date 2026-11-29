@@ -272,6 +272,18 @@ class SwitcherView extends St.Widget {
             });
     }
 
+    _watchCloseCapability(index) {
+        this._stopCloseCapabilityWatch();
+        const selected = this._targetActors[index];
+        // Mutter exposes no change signal for an X11 client's Motif close hint.
+        if (selected?._closeButton && this._targets[index].window.get_client_type() === Meta.WindowClientType.X11) {
+            this._closeCapabilityTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+                this.refreshCloseButton();
+                return GLib.SOURCE_CONTINUE;
+            });
+        }
+    }
+
     _stopCloseCapabilityWatch() {
         if (this._closeCapabilityTimer !== 0) {
             GLib.source_remove(this._closeCapabilityTimer);
@@ -1105,7 +1117,7 @@ class SwitcherView extends St.Widget {
     }
 
     setSelection(index) {
-        this._stopCloseCapabilityWatch();
+        this._watchCloseCapability(index);
         if (this._selectedIndex >= 0) {
             const previous = this._targetActors[this._selectedIndex];
             if (previous !== undefined) {
@@ -1128,13 +1140,6 @@ class SwitcherView extends St.Widget {
         selected._selectionLabel.visible = true;
         const target = this._targets[index];
         this.refreshCloseButton();
-        // Mutter exposes no change signal for an X11 client's Motif close hint.
-        if (selected._closeButton && target.window.get_client_type() === Meta.WindowClientType.X11) {
-            this._closeCapabilityTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
-                this.refreshCloseButton();
-                return GLib.SOURCE_CONTINUE;
-            });
-        }
         const geometryIsMoving = [selected, selected._selectionLabel].some(actor =>
             ['x', 'y', 'width', 'height']
                 .some(property => actor.get_transition(property) !== null));

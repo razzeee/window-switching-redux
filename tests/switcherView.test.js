@@ -20,7 +20,7 @@ test('accessible focus follows selection across collapsed and entered group scop
         disconnect(id) { assert.ok(stageSignals.delete(id)); },
         get_key_focus() { return focused; },
     };
-    const methods = ['build', '_disconnectKeyFocus', '_connectActivation', '_stopCloseCapabilityWatch', 'refreshCloseButton', 'setSelection'].map(name =>
+    const methods = ['build', '_disconnectKeyFocus', '_connectActivation', '_watchCloseCapability', '_stopCloseCapabilityWatch', 'refreshCloseButton', 'setSelection'].map(name =>
         viewSource.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join(',\n');
     const implementation = new Function('Clutter', 'Atk', 'global', `return {${methods}};`)(
         {ClickGesture: class { connect() { return 1; } }}, {StateType: {SELECTED: 'selected'}}, {stage});
