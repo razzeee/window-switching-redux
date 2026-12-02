@@ -148,7 +148,8 @@ test('four narrow direct windows keep equal-sized centered icons without overlap
     const position = new Function('ICON_SIZE', `return ({${method}})._positionWindowIcon;`)(ICON_SIZE);
     const targets = Array.from({length: 4}, () => ({kind: 'direct-window'}));
     const {geometries} = calculateFullLayout(targets, {x: 0, y: 0, width: 1280, height: 720},
-        () => ({width: 200, height: 1200}));
+        () => ({x: 0, y: 0, width: 200, height: 1200}), 1,
+        members => members.map((member, i) => [i * 160, 50, 40, 240, member]));
     const icons = [...geometries.values()].map(geometry => {
         const actor = {_windowIcon: {}};
         position.call({_themeScale: 1, _setActorProperties: (icon, properties) => Object.assign(icon, properties)}, actor, geometry, false);
@@ -254,6 +255,7 @@ test('HiDPI icon factories keep logical icon sizes and scale only explicit chevr
         viewSource.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join(',\n');
     class Icon {
         constructor(properties) { Object.assign(this, properties); }
+        add_style_class_name(name) { this.styleClass = name; }
     }
     class Button extends Icon {
         set_size(width, height) { Object.assign(this, {width, height}); }
@@ -263,8 +265,11 @@ test('HiDPI icon factories keep logical icon sizes and scale only explicit chevr
         {Icon, Button, ButtonMask: {ONE: 1}}, CHEVRON_SIZE);
     const view = {...implementation, set_child_above_sibling() {}, _themeScale: 2};
     const app = {create_icon_texture: size => new Icon({icon_size: size})};
-    assert.equal(view._createIcon(app, 110).icon_size, 110);
-    assert.equal(view._createIcon(null, 48).icon_size, 48);
+    for (const [application, size] of [[app, 110], [null, 48]]) {
+        const icon = view._createIcon(application, size);
+        assert.equal(icon.icon_size, size);
+        assert.equal(icon.styleClass, 'icon-dropshadow');
+    }
     const callback = () => {};
     const chevron = view._createChevron('go-down-symbolic', 'Enter group', callback);
     assert.equal(chevron.child.icon_size, 24);
@@ -310,7 +315,7 @@ test('target exhaustion finishes the switching session synchronously', () => {
 test('target outlines follow selection rather than independent hover styling', () => {
     assert.match(
         stylesheet,
-        /\.switcher-selected\s*\{[^}]*border-color:\s*-st-accent-color/,
+        /\.switcher-selected\s*\{[^}]*border-color:\s*white/,
     );
     assert.doesNotMatch(stylesheet, /\.switcher-(?:direct-)?target:hover|\.switcher-group-outline\.switcher-hovered/);
 });

@@ -21,7 +21,7 @@ result and relevant journal excerpt for every failure.
 | No focused window | Switcher uses the pointer's monitor | Not run |
 | Monitor disconnect, rotation, or resolution change while open/exiting | Presentation disappears synchronously without activation or stale modal capture | Not run |
 | Panel/dock reserved-space change without a monitor change while open or during commit/cancel exit | Presentation disappears synchronously with no additional activation or stale grab; reopening uses the new work area | Not run |
-| Small logical work area, including 448px height | Previews retain positive dimensions; icons remain 64 logical pixels; check crowded chrome | Not run |
+| Small logical work area, including 448px height | Previews retain positive dimensions; top-level icons remain 64 logical pixels; entered-group icons fit narrow previews | Not run |
 | Cross-workspace activation | Selected window's workspace activates | Not run |
 | Minimized/sticky/unassociated windows | Each remains reachable | Not run |
 | Unassociated window older than the four recent windows | Appears as an additional direct target, before app groups | Not run |
@@ -60,9 +60,9 @@ result and relevant journal excerpt for every failure.
 | Orca navigation and confirmation | Names, selected target and group context are announced; confirmation activates the announced destination | Not run |
 | Entered group window title | Only the selected member shows a title; moving selection does not move the previews | Not run |
 | Leave group by Esc or background click | Full frozen composition returns and the selected group title fades in near its destination | Not run |
-| Tab / Shift+Tab within a group | Move through the visible rows in order or reverse, wrapping at the ends | Not run |
+| Tab / Shift+Tab in either view | Move through the visible rows in order or reverse, wrapping at the ends even when desktop placement differs from recency | Not run |
 | Close button | Only the selected closable window without an attached dialog shows ×; clicking requests closure without activating the preview | Not run |
-| Left/Right traversal | Wraps backward/forward within the current navigation scope | Not run |
+| Arrow keys in either view | Left/Right follow displayed row order; Up/Down select the closest horizontal match in the adjacent row and wrap at the edges | Not run |
 | Entered group chrome | Each preview has an overlapping app icon; only the selected preview has a focus outline | Not run |
 | Reverse group transition | Geometry continues from its interpolated position without jumping | Not run |
 | Single representation through group transition | Each window keeps the same live preview | Not run |

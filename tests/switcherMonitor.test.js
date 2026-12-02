@@ -12,6 +12,7 @@ const areas = [
 ];
 const modules = new Map([
     ['resource:///org/gnome/shell/ui/workspace.js', 'export class WorkspaceLayout {}'],
+    ['resource:///org/gnome/shell/ui/windowPreview.js', 'export class WindowPreview {}'],
     ['./switcherPresentation.js', 'export class SwitcherPresentation {}'],
     ['gi://GLib', 'export default {}'],
     ['gi://Gio', 'export default {Settings: class {}}'],

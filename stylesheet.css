@@ -4,18 +4,23 @@
  */
 
 .switcher-backdrop {
+  background-color: transparent;
+}
+
+.switcher-backdrop:expanded {
   background-color: rgba(0, 0, 0, 0.35);
 }
 
+.switcher-group-outline,
 .switcher-window-outline {
   background-color: transparent;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   border-radius: 12px;
 }
 
 .switcher-selected {
   background-color: transparent;
-  border-color: -st-accent-color;
+  border-color: white;
   box-shadow: none;
 }
 
@@ -39,16 +44,6 @@
 
 .switcher-app-icon {
   background-color: transparent;
-}
-
-.switcher-group-outline {
-  background-color: transparent;
-  border: 2px solid transparent;
-  border-radius: 12px;
-}
-
-.switcher-group-outline.switcher-selected {
-  border-color: -st-accent-color;
 }
 
 .switcher-window-app-icon {
