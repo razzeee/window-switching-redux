@@ -13,7 +13,7 @@ function assert(condition, message) {
         throw new Error(message);
 }
 
-async function pixel(x, y) {
+export async function pixel(x, y) {
     const screenshot = new Shell.Screenshot();
     const result = await new Promise(resolve => screenshot.pick_color(Math.round(x), Math.round(y), (_object, result) => resolve(result)));
     const [ok, color] = screenshot.pick_color_finish(result);

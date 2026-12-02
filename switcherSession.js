@@ -128,13 +128,14 @@ class SwitcherSession extends St.Widget {
         if (this._grab === null)
             return;
 
+        const indices = this._view.navigationRows.flatMap(row => row.map(target => target.index));
+        this._moveSelection(moveInScope(this._selectedIndex, direction, indices), direction);
+    }
+
+    _moveSelection(index, direction) {
         this._pointerPosition = global.get_pointer().slice(0, 2);
-        this._lastDirection = direction;
-        const indices = this._enteredApplication === null
-            ? getTopLevelIndices(this._targets)
-            : this._view.groupOrder;
-        this._selectedIndex = moveInScope(this._selectedIndex, direction, indices);
-        this._view.setSelection(this._selectedIndex);
+        if (index !== this._selectedIndex && this._selectIndex(index))
+            this._lastDirection = direction;
     }
 
     _enterGroup(application = null) {
@@ -153,6 +154,25 @@ class SwitcherSession extends St.Widget {
         this._view.enterGroup(target.application);
         this._selectedIndex = this._view.groupOrder[0];
         this._view.setSelection(this._selectedIndex);
+    }
+
+    _moveByArrow(symbol) {
+        const rows = this._view.navigationRows;
+        const backwards = symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Up;
+        const direction = backwards ? -1 : 1;
+        if (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right) {
+            this.advance(direction);
+            return;
+        }
+
+        const rowIndex = rows.findIndex(row => row.some(target => target.index === this._selectedIndex));
+        if (rowIndex < 0 || rows.length < 2)
+            return;
+        const {centerX} = rows[rowIndex].find(target => target.index === this._selectedIndex);
+        const nextRow = rows[(rowIndex + direction + rows.length) % rows.length];
+        const nearest = nextRow.reduce((best, target) =>
+            Math.abs(target.centerX - centerX) < Math.abs(best.centerX - centerX) ? target : best);
+        this._moveSelection(nearest.index, direction);
     }
 
     _leaveGroup() {
@@ -204,14 +224,13 @@ class SwitcherSession extends St.Widget {
                     target.kind === 'app-group' &&
                     target.application === previousApplication);
                 const topLevelIndices = getTopLevelIndices(this._targets);
-                const previousTopLevel = getTopLevelIndices(previousTargets);
                 const appWindows = topLevelIndices.filter(index => this._targets[index].application === previousApplication);
                 this._selectedIndex = appWindows.length === 1 ? appWindows[0] : getScopedRemovalSelection(
                     previousTargets,
                     this._targets,
                     previousGroupIndex,
                     this._lastDirection,
-                    previousTopLevel,
+                    this._view.topLevelOrder,
                     topLevelIndices);
             } else {
                 this._selectedIndex = getScopedRemovalSelection(
@@ -223,14 +242,13 @@ class SwitcherSession extends St.Widget {
                     groupIndices);
             }
         } else {
-            const previousTopLevel = getTopLevelIndices(previousTargets);
             const topLevelIndices = getTopLevelIndices(this._targets);
             this._selectedIndex = getScopedRemovalSelection(
                 previousTargets,
                 this._targets,
                 previousTargets.indexOf(previousSelected),
                 this._lastDirection,
-                previousTopLevel,
+                this._view.topLevelOrder,
                 topLevelIndices);
         }
 
@@ -372,12 +390,12 @@ class SwitcherSession extends St.Widget {
         if (this._grab === null)
             return Clutter.EVENT_STOP;
         const symbol = event.get_key_symbol();
-        if (this._enteredApplication !== null && [Clutter.KEY_Right, Clutter.KEY_Left, Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab].includes(symbol)) {
-            const backwards = symbol === Clutter.KEY_Left || symbol === Clutter.KEY_ISO_Left_Tab ||
-                (symbol === Clutter.KEY_Tab && (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0);
-            this.advance(backwards ? -1 : 1);
+        const arrow = [Clutter.KEY_Left, Clutter.KEY_Right, Clutter.KEY_Up, Clutter.KEY_Down].includes(symbol);
+        if (this._enteredApplication !== null && (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right)) {
+            this._moveByArrow(symbol);
             return Clutter.EVENT_STOP;
         }
+        const tab = symbol === Clutter.KEY_Tab || symbol === Clutter.KEY_ISO_Left_Tab;
         if (symbol === Clutter.KEY_Escape) {
             if (!(event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)) {
                 if (this._enteredApplication !== null)
@@ -387,14 +405,19 @@ class SwitcherSession extends St.Widget {
             }
             return Clutter.EVENT_STOP;
         }
-        const action = global.display.get_keybinding_action(
-            event.get_key_code(), event.get_state());
+        const action = this._enteredApplication !== null && tab ? Meta.KeyBindingAction.NONE :
+            global.display.get_keybinding_action(event.get_key_code(), event.get_state());
         if (action === Meta.KeyBindingAction.SWITCH_APPLICATIONS) {
             this.advance(1);
             return Clutter.EVENT_STOP;
         }
         if (action === Meta.KeyBindingAction.SWITCH_APPLICATIONS_BACKWARD) {
             this.advance(-1);
+            return Clutter.EVENT_STOP;
+        }
+        if (tab) {
+            const backwards = symbol === Clutter.KEY_ISO_Left_Tab || (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0;
+            this.advance(backwards ? -1 : 1);
             return Clutter.EVENT_STOP;
         }
 
@@ -406,14 +429,8 @@ class SwitcherSession extends St.Widget {
                 this._confirmIndex(this._selectedIndex, event.get_time());
             return Clutter.EVENT_STOP;
         }
-        if (symbol === Clutter.KEY_Right) {
-            this.advance(1);
-            return Clutter.EVENT_STOP;
-        }
-        if (symbol === Clutter.KEY_Left) {
-            this.advance(-1);
-            return Clutter.EVENT_STOP;
-        }
+        if (arrow)
+            this._moveByArrow(symbol);
 
         return Clutter.EVENT_STOP;
     }

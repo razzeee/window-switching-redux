@@ -379,8 +379,7 @@ export async function testLifecycle(extension) {
             await settle();
             const menuSession = assertOpen('First real Alt+Menu');
             const initial = menuSession._selectedIndex;
-            const topLevel = menuSession._targets.flatMap((candidate, candidateIndex) =>
-                candidate.kind === 'grouped-window' ? [] : [candidateIndex]);
+            const topLevel = [...menuSession._view._fullLayout.cells.keys()];
             const next = topLevel[(topLevel.indexOf(initial) + 1) % topLevel.length];
             assert(next !== initial, 'Alt+Menu fixture has another top-level target');
             key(Clutter.KEY_Menu);

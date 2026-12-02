@@ -37,10 +37,17 @@ export class SwitcherView {
         state.view = this;
     }
     build() { this.calls.push(['build']); }
+    get topLevelOrder() {
+        return this.targets.flatMap((target, i) => target.kind === 'grouped-window' ? [] : [i]);
+    }
+    get navigationRows() {
+        const indices = this.groupOrder ?? this.topLevelOrder;
+        return [indices.map((index, centerX) => ({index, centerX}))];
+    }
     setSelection(index) { this.calls.push(['selection', index]); state.calls.push('selection'); state.focus = {view: this, index}; }
     setTargets(targets) { this.targets = targets; this.calls.push(['targets', targets]); }
     enterGroup(app) { this.groupOrder = this.targets.flatMap((target, index) => target.kind === 'grouped-window' && target.application === app ? [index] : []); this.calls.push(['enter', app]); }
-    leaveGroup() { this.calls.push(['leave']); }
+    leaveGroup() { this.groupOrder = null; this.calls.push(['leave']); }
     activateFocusedScopeButton() { return false; }
     setExitTarget(index) { this.calls.push(['exit', index]); }
     destroy() { this.destroyCount++; this.parent?.remove_child(this); }
@@ -87,7 +94,7 @@ const hooks = registerHooks({resolve(specifier, context, nextResolve) {
 let SwitcherSession;
 try { ({SwitcherSession} = await import('../switcherSession.js')); } finally { hooks.deregister(); }
 
-function start(t, modifierMask = 0, modifiers = modifierMask) {
+function start(t, modifierMask = 0, modifiers = modifierMask, windowCount = 2) {
     Object.assign(state, {calls: [], activations: [], timers: new Map(), scheduled: 0, now: 0, grab: null, focus: null, onActivate: null});
     const pointer = [10, 20, modifiers];
     const globals = {get_pointer: () => pointer, get_current_time: () => 900,
@@ -98,7 +105,7 @@ function start(t, modifierMask = 0, modifiers = modifierMask) {
         globalThis[key] = value;
         restore.push(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
     }
-    const windows = [new Signals(), new Signals()];
+    const windows = Array.from({length: windowCount}, () => new Signals());
     const targets = buildTraversal(windows.map(window => ({window, application: null, auxiliarySurfaces: []})), 4);
     const finished = [];
     const session = new SwitcherSession({targets, startingWindow: windows[0], direction: 1, modifierMask,
@@ -114,6 +121,19 @@ function start(t, modifierMask = 0, modifiers = modifierMask) {
 const event = key => ({get_key_symbol: () => key, get_key_code: () => 42, get_state: () => 0, get_flags: () => 0, get_time: () => 700});
 const press = (session, key) => assert.equal(session.vfunc_key_press_event(event(key)), true);
 const release = session => assert.equal(session.vfunc_key_release_event(event('Right')), true);
+
+for (const [direction, expected] of [[1, 2], [-1, 1]]) {
+    test(`closing the selected top-level window follows pre-close visual order, direction=${direction}`, t => {
+        const {session, view, windows} = start(t, 0, 0, 3);
+        const order = [0, 2, 1];
+        Object.defineProperty(view, 'topLevelOrder', {value: order});
+        view.focus(0);
+        session._lastDirection = direction;
+        windows[0].emit('unmanaged');
+        assert.equal(session._targets[session._selectedIndex].window, windows[expected]);
+        assert.deepEqual(view.calls.at(-1), ['selection', session._selectedIndex]);
+    });
+}
 
 for (const entered of [false, true]) {
     for (const removed of [0, 1]) {

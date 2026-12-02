@@ -65,6 +65,7 @@ class Actor {
     show() { this.visible = true; }
     hide() { this.visible = false; }
     add_style_class_name() {}
+    set_style_pseudo_class(name) { this.style_pseudo_class = name; }
     add_accessible_state() {}
     remove_accessible_state() {}
     fake_release() {}
@@ -119,7 +120,7 @@ function fixture({entered = false, animations = false, themeScale = 1} = {}) {
     const functions = ['targetName', 'actorGeometry', 'transformedActorState', 'sourceGeometry', 'previewGeometry',
         'previewProperties', 'recordBounds', 'destinationForSurface', 'visitActorTree']
         .map(name => source.match(new RegExp(`function ${name}\\([^]*?\\n}`))[0]).join('\n');
-    const methods = ['_createClones', '_queueGeometryRefresh', '_disconnectSourceGeometry', '_refreshGeometry',
+    const methods = ['_createClones', '_queueGeometryRefresh', '_disconnectSourceGeometry', '_updateFullLayout', '_refreshGeometry',
         '_geometryFor', '_enteredLayout', '_applyComposition', '_setActorProperties', '_rebasePreview', 'beginExit', '_clearActors',
         'build', '_disconnectKeyFocus', '_disconnectTheme', 'destroy', '_positionLabel', '_positionWindowIcon', '_positionGroupChrome',
         '_createUnavailableTarget', '_createIcon', 'enterGroup', 'leaveGroup', '_setLateFadeProperties',
@@ -241,7 +242,7 @@ test('focus clears the parent frame rather than its shadow buffer or attached di
     const scale = preview.width / parent.width;
     const actor = view._targetActors[0];
     const outline = actor._selectionActor;
-    const outerGap = (4 + 2) * view._themeScale;
+    const outerGap = (4 + 3) * view._themeScale;
     near(actor.x + outline.x, preview.x + 26 * scale - outerGap);
     near(actor.y + outline.y, preview.y + 12 * scale - outerGap);
     near(outline.width, 740 * scale + 2 * outerGap);
@@ -749,7 +750,7 @@ for (const entered of [false, true]) {
         assert.equal(view._themeScale, 2);
         assert.notDeepEqual(view._fullLayout, oldLayout);
         const bounds = () => ({width: parent.width, height: parent.height});
-        assert.deepEqual(view._fullLayout, layout.calculateFullLayout(view._targets, view._workArea, bounds, 2));
+        assert.deepEqual(view._fullLayout, layout.calculateFullLayout(view._targets, view._workArea, bounds, 2, view._overviewSlots));
         const index = entered ? 2 : 0;
         const expected = entered
             ? view._enteredLayout(application)

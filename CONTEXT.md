@@ -67,9 +67,8 @@ The inactive top-level targets that remain in place behind an entered group. The
 but cannot receive selection or activation until the group is left.
 
 **Traversal sequence**:
-The circular order within a navigation scope. At the top level, recent windows
-in most-recently-used order are followed by older single-window application and
-unassociated windows in that same order, then eligible applications in the order
-of each group's newest remaining window. Within an entered group, windows follow
-the displayed rows from top left to bottom right. Reverse traversal is the inverse within each scope.
+The circular order within a navigation scope. The four recent windows come first,
+then older individual windows, then app groups ordered by their newest remaining
+member. Inside a group, windows follow recency order. The overview layout wraps
+each sequence into rows; forward traversal reads them from top left to bottom right.
 _Avoid_: Tab order, focus order

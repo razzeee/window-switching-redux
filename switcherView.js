@@ -13,6 +13,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {WorkspaceLayout} from 'resource:///org/gnome/shell/ui/workspace.js';
+import {WindowPreview} from 'resource:///org/gnome/shell/ui/windowPreview.js';
 
 import {
     calculateEnteredLayout,
@@ -240,9 +241,10 @@ class SwitcherView extends St.Widget {
 
     _createIcon(application, size) {
         // St.Icon applies the theme scale to this logical size itself.
-        if (application !== null)
-            return application.create_icon_texture(size);
-        return new St.Icon({icon_name: 'application-x-executable', icon_size: size});
+        const icon = application !== null ? application.create_icon_texture(size)
+            : new St.Icon({icon_name: 'application-x-executable', icon_size: size});
+        icon.add_style_class_name('icon-dropshadow');
+        return icon;
     }
 
     _connectActivation(actor, index) {
@@ -298,7 +300,9 @@ class SwitcherView extends St.Widget {
     }
 
     _outlineRect(x, y, width, height) {
-        const outset = 6 * this._themeScale; // 4px clearance plus the 2px border.
+        const frameClearance = 4;
+        const borderWidth = 3;
+        const outset = (frameClearance + borderWidth) * this._themeScale;
         return {x: x - outset, y: y - outset, width: width + 2 * outset, height: height + 2 * outset};
     }
 
@@ -667,10 +671,14 @@ class SwitcherView extends St.Widget {
         this._sourceGeometrySignals.clear();
     }
 
+    _updateFullLayout() {
+        this._fullLayout = calculateFullLayout(
+            this._targets, this._workArea, recordBounds, this._themeScale, this._overviewSlots.bind(this));
+    }
+
     _refreshGeometry() {
         this._themeScale = this._themeContext.scale_factor;
-        this._fullLayout = calculateFullLayout(
-            this._targets, this._workArea, recordBounds, this._themeScale);
+        this._updateFullLayout();
         // Settle immediately: tweening from the old aspect ratio stretches resized sources.
         this._applyComposition(false);
         if (this._selectedIndex >= 0)
@@ -705,7 +713,7 @@ class SwitcherView extends St.Widget {
     _build(initialState = null) {
         this._themeScale = this._themeContext.scale_factor;
         this._backdropActor = new St.Widget({
-            style_class: 'switcher-backdrop',
+            style_class: 'window-picker switcher-backdrop',
             reactive: false,
         });
         this._backdropActor.set_position(this._workArea.x, this._workArea.y);
@@ -718,8 +726,7 @@ class SwitcherView extends St.Widget {
             else
                 this._createWindowTarget(target, index);
         });
-        this._fullLayout = calculateFullLayout(
-            this._targets, this._workArea, recordBounds, this._themeScale);
+        this._updateFullLayout();
         this._applyComposition(false);
 
         this._targets.forEach((target, index) => {
@@ -923,17 +930,39 @@ class SwitcherView extends St.Widget {
             entry.clone, previewProperties(entry, presentedGeometry), false);
     }
 
-    _overviewSlots(windows, area, rowSpacing, columnSpacing) {
-        // Shell 51's unaligned layout strategy is private. Its WorkspaceLayout
-        // selects the strategy using only these inputs, without creating actors.
+    _overviewSlots(windows, area, workArea, clearance, rows) {
+        const sample = this._targetActors.find(actor => actor._closeButton);
+        const left = Meta.prefs_get_button_layout().left_buttons.includes(Meta.ButtonFunction.CLOSE);
+        const chrome = {_closeButton: sample._closeButton, _icon: sample._windowIcon.child,
+            _closeButtonSide: left ? St.Side.LEFT : St.Side.RIGHT};
+        // Shell sorts by center Y to fill rows, then by center X within each row.
+        const windowsByTraversalRank = windows.map((member, rank) => ({...member, windowCenter: {x: rank, y: rank}}));
+        // WorkspaceLayout measures only the first preview, taking the maximum on all sides.
+        windowsByTraversalRank[0].chromeHeights = () => WindowPreview.prototype.chromeHeights.call(chrome);
+        windowsByTraversalRank[0].chromeWidths = () => WindowPreview.prototype.chromeWidths.call(chrome);
         const input = {
             _monitorIndex: this._monitorIndex,
-            _sortedWindows: windows.sort((a, b) => a.window.get_stable_sequence() - b.window.get_stable_sequence()),
-            _adjustSpacingAndPadding: () => [rowSpacing, columnSpacing],
+            _sortedWindows: windowsByTraversalRank,
+            _spacing: this._backdropActor.get_theme_node().get_length('spacing'),
+            _adjustSpacingAndPadding: WorkspaceLayout.prototype._adjustSpacingAndPadding,
             _isBetterScaleAndSpace: WorkspaceLayout.prototype._isBetterScaleAndSpace,
         };
-        const layout = WorkspaceLayout.prototype._createBestLayout.call(input, area);
-        return input._layoutStrategy.computeWindowSlots(layout, area);
+        const layout = WorkspaceLayout.prototype._createBestLayout.call(input, workArea);
+        const strategy = input._layoutStrategy;
+        const extraRowGap = Math.min(Math.max(0, clearance - strategy._rowSpacing), area.height / (2 * layout.numRows));
+        const slots = strategy.computeWindowSlots(layout, {...area, height: area.height - extraRowGap * (layout.numRows - 1)});
+        let position = 0;
+        for (const row of layout.rows) {
+            if (row.windows.length > 0) {
+                rows.push(row.windows.map(member => {
+                    const slot = slots[position++];
+                    slot[1] += rows.length * extraRowGap;
+                    const [x, , width] = slot;
+                    return {index: member.index, centerX: x + width / 2};
+                }));
+            }
+        }
+        return slots;
     }
 
     _enteredLayout(application) {
@@ -945,11 +974,17 @@ class SwitcherView extends St.Widget {
         return entered?.geometries.get(index) ?? this._fullLayout.geometries.get(index);
     }
 
+    get topLevelOrder() {
+        return [...this._fullLayout.cells.keys()];
+    }
+
     _applyComposition(animate, duration = TRANSITION_TIME, lateChrome = false,
         entered = this._enteredApplication === null ? null : this._enteredLayout(this._enteredApplication)) {
         animate &&= St.Settings.get().enable_animations;
         // Shell 51 emits overview slots one row at a time, left to right.
         this.groupOrder = entered === null ? [] : [...entered.geometries.keys()];
+        this.navigationRows = (entered ?? this._fullLayout).rows;
+        this._backdropActor.set_style_pseudo_class(entered ? 'expanded' : null);
         if (entered !== null)
             this.set_clip(this._workArea.x, this._workArea.y, this._workArea.width, this._workArea.height);
         else

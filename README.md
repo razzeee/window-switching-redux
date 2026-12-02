@@ -11,7 +11,7 @@ source and manually remove the generated-code notices.
 
 ## How It Works
 
-The switcher shows targets in this order:
+The top level contains three kinds of targets:
 
 1. Your four most recent windows, each selectable directly.
 2. Older windows from single-window apps or without an associated application,
@@ -23,21 +23,23 @@ Each window appears once. Application groups contain only windows outside the
 recent four, and groups are ordered by their newest remaining member. Releasing
 the switching modifier on a collapsed group focuses that member.
 
-All top-level targets share a centered grid. Groups use compact stacks; previews
-preserve aspect ratio and small windows can scale up. App icons use the same
-64-logical-pixel size. Visible desktop windows animate into the picker while
+The rows read left to right in the order listed above. GNOME Shell’s overview
+layout uses the window sizes to choose row breaks and scale the previews.
+A collapsed group takes one slot based on its front window. App icons use
+the overview shadow and are 64 logical pixels wide at the top level. Inside a
+group, an icon can shrink to fit its preview. Visible desktop windows animate into the picker while
 their original desktop painting is suppressed, then return on dismissal.
 
-Entering a group arranges its windows in overview-style rows over the dimmed
+Entering a group arranges its remaining windows newest first in rows over the dimmed
 grid. Each window shows its app icon; only the selected window shows its title.
-Previews retain their native shadows. The focus outline sits 4 logical pixels
+Previews retain their native shadows. The 3-pixel white focus outline sits 4 logical pixels
 outside the window frame, or outside all member frames for a collapsed stack.
 The selected window has an Overview-style close button unless it cannot close
 or has an attached dialog. Click the dimmed background or press Esc to return to the stack.
 
-Window order stays fixed while the switcher is open, except that closed windows
-are removed. If an app is reduced to one window, its group becomes a direct target
-in the same position. An entered group returns to the full grid with that window
+The set of targets stays fixed while the switcher is open, except that closed windows
+are removed. Navigation follows the current layout if the previews move. If an app
+is reduced to one window, its group becomes a direct target. An entered group returns to the full grid with that window
 selected. Forward invocation skips the starting window so a quick switch takes
 you to the previous one. Attached dialogs share their root window's target.
 
@@ -75,10 +77,11 @@ accelerators. `Alt+Esc` is unchanged.
 
 | Input | Action |
 |---|---|
-| Forward / backward switching shortcut | Move to the next / previous target |
-| Left / Right | Move backward / forward within the current scope, wrapping at either end |
+| Forward / backward switching shortcut | Open on the usual quick-switch target, then move in displayed row order |
+| Left / Right | Move left / right in displayed row order, wrapping at the ends |
+| Up / Down | Select the nearest window or stack in the row above / below, wrapping between the first and last rows |
 | Enter, Space, or click a stack (including its chevron) | Open the group and select its top-left window |
-| Tab / Shift+Tab inside a group | Move forward / backward in displayed row order, wrapping at the ends |
+| Tab / Shift+Tab in either view | Move forward / backward in displayed row order, wrapping at the ends |
 | Esc inside a group, or click the dimmed background | Return to the selected stack |
 | Move the pointer over a target | Select it without activating it |
 | Click or tap an individual window | Activate it |

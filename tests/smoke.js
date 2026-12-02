@@ -14,7 +14,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
 import {testLifecycle} from './lifecycle.js';
-import {testPresentation} from './presentation.js';
+import {pixel, testPresentation} from './presentation.js';
 import {testDesktopStacking} from './stacking.js';
 
 const noop = () => {};
@@ -30,10 +30,28 @@ function assertNear(actual, expected, message) {
 }
 
 function assertWorkArea(view, expected) {
+    assert(view._backdropActor.get_theme_node().get_background_color().alpha === 0,
+        'The top-level backdrop leaves the desktop undimmed');
     for (const property of ['x', 'y', 'width', 'height']) {
         assertNear(view._workArea[property], expected[property], `Captured work area ${property}`);
         assertNear(view._backdropActor[property], expected[property], `Backdrop ${property}`);
     }
+}
+
+async function checkSelectionPixels(view, index) {
+    view.setSelection(-1);
+    await Scripting.waitLeisure();
+    const outline = view._targetActors[index]._selectionActor;
+    const [x, y] = outline.get_transformed_position();
+    const [width, height] = outline.get_transformed_size();
+    const sample = () => pixel(x + width / 2, y + height / 2);
+    const before = await sample();
+    view.setSelection(index);
+    await Scripting.waitLeisure();
+    const after = await sample();
+    assert(before.red === after.red && before.green === after.green && before.blue === after.blue,
+        `Selecting ${view._targets[index].kind} preserves the preview pixels`);
+    view.setSelection(-1);
 }
 
 async function testLabel(view, index) {
@@ -206,14 +224,22 @@ async function testInitialLabels(view) {
 function testOverviewRows(view) {
     const sizes = [[300, 220], [1200, 800], [300, 220]];
     const members = sizes.map(([width, height], i) => ({
-        boundingBox: {width, height}, windowCenter: {x: i * 100, y: i * 100},
-        window: {get_stable_sequence: () => i},
+        index: i,
+        boundingBox: {x: -i * 1600, y: -i * 1000, width, height},
     }));
     const area = {x: 0, y: 0, width: 1305.6, height: 717.6};
-    const slots = view._overviewSlots(members, area, 80, 20);
+    const slots = view._overviewSlots(members, area, area, 40, []);
+    assert(slots.every((slot, i) => slot[4].index === i),
+        'Shell places targets in switcher order even when their desktop positions run backwards');
     assert(slots.every(([x], i) => i === 0 || x >= slots[i - 1][0] + slots[i - 1][2]),
         'Overview keeps two small windows and one tall window side by side');
-    const narrow = view._overviewSlots(members, {...area, width: 400}, 80, 20);
+    const narrowArea = {...area, width: 400};
+    const compactRows = [];
+    view._overviewSlots(members, narrowArea, area, 80, compactRows);
+    assert(compactRows.length === 1 && compactRows[0].length === members.length,
+        'Switcher chrome and allocation do not change the overview row chosen for the same monitor work area');
+    const narrow = view._overviewSlots(members, narrowArea, narrowArea, 40, []);
+    assert(narrow.every((slot, i) => slot[4].index === i), 'Wrapping into multiple rows keeps switcher order');
     assert(narrow.some(([, y], i) => i > 0 && y >= narrow[i - 1][1] + narrow[i - 1][3]),
         'Overview wraps the same windows in a narrow work area');
 }
@@ -489,10 +515,27 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         check(direct, 'Real pointer selects direct window');
         await pointAt(childIndex);
         check(groupIndex, 'Real pointer over collapsed child selects whole application');
-        await key(Clutter.KEY_Right);
-        const topLevel = targets.flatMap((target, index) => target.kind === 'grouped-window' ? [] : [index]);
+        await key(Clutter.KEY_Tab);
+        const topLevel = [...session._view._fullLayout.cells.keys()];
         const next = topLevel[(topLevel.indexOf(groupIndex) + 1) % topLevel.length];
         check(next, 'Keyboard takes over from stationary pointer');
+        const checkVertical = async () => {
+            const rows = session._view.navigationRows;
+            for (const [symbol, direction] of [[Clutter.KEY_Down, 1], [Clutter.KEY_Up, -1]]) {
+                const selected = session._selectedIndex;
+                const row = rows.findIndex(items => items.some(item => item.index === selected));
+                const center = rows[row].find(item => item.index === selected).centerX;
+                const destinations = rows[(row + direction + rows.length) % rows.length];
+                const [nearest] = destinations.toSorted((a, b) => Math.abs(a.centerX - center) - Math.abs(b.centerX - center));
+                await key(symbol);
+                check(nearest.index, 'Vertical arrow selects nearest target in adjacent displayed row');
+            }
+        };
+        await checkVertical();
+        await pointAt(direct);
+        await pointAt(childIndex);
+        await key(Clutter.KEY_Right);
+        check(next, 'Horizontal navigation resumes from the hovered stack');
         const [x, y] = global.get_pointer();
         // Exercise filtered events directly; virtual devices produce genuine motion events.
         for (const [flags, emulated, coords] of [
@@ -519,6 +562,7 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
             await key(Clutter.KEY_Right);
         }
         check(visual[0], 'Group traversal wraps to top left');
+        await checkVertical();
         for (const [index, target] of targets.entries()) {
             if (target.kind === 'direct-window' || target.application !== targets[groupIndex].application) {
                 const actor = session._view._targetActors[index];
@@ -611,6 +655,10 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
             'Down chevron click enters group instead of activating parent');
         assert(!group._downChevron.visible && group._returnButton.mapped, 'Entering replaces the down chevron with the dimmed background');
         assert(group._returnButton.get_paint_opacity() === 255, 'The dimmed background is painted after entrance');
+        assertNear(session._view._backdropActor.get_theme_node().get_background_color().alpha,
+            255 * 0.35, 'Group view restores desktop dimming behind the grid');
+        assertNear(group._returnButton.get_theme_node().get_background_color().alpha,
+            255 * 0.42, 'Group overlay dims the surrounding previews');
         const area = session._view._workArea;
         assert(group._returnButton.get_parent() === session._view, 'Grid reflow cannot move the dimmed background');
         const [backdropX, backdropY] = group._returnButton.get_transformed_position();
@@ -799,6 +847,13 @@ export async function run() {
             'Preview must clone the real helper window');
         testOverviewRows(view);
         assertWorkArea(view, workArea);
+        await checkSelectionPixels(view, targets.findIndex(target => target.kind === 'direct-window'));
+        await checkSelectionPixels(view, groupIndex);
+        view.enterGroup(targets[groupIndex].application);
+        await Scripting.sleep(300);
+        await checkSelectionPixels(view, childIndex);
+        view.leaveGroup();
+        await Scripting.sleep(300);
         const children = view.get_children();
         const groupActor = view._targetActors[groupIndex];
         for (const member of view._fullLayout.groups.find(group => group.index === groupIndex).children) {
@@ -808,10 +863,16 @@ export async function run() {
         }
         assert(children.indexOf(groupActor) > children.indexOf(groupActor._groupOutline), 'Group icon must paint above its outline');
         const geometry = view._fullLayout.geometries.get(groupIndex);
-        assertNear(groupActor._groupOutline.x, geometry.x + geometry.previewX - 6 * view._themeScale, 'Group outline follows stack horizontal bounds');
-        assertNear(groupActor._groupOutline.y, geometry.y + geometry.previewY - 6 * view._themeScale, 'Group outline follows stack vertical bounds');
-        assertNear(groupActor._groupOutline.width, geometry.previewWidth + 12 * view._themeScale, 'Group outline follows stack width');
-        assertNear(groupActor._groupOutline.height, geometry.previewHeight + 12 * view._themeScale, 'Group outline follows stack height');
+        const front = view._fullLayout.geometries.get(childIndex);
+        const [iconX, iconY] = groupActor._iconBin.get_transformed_position();
+        const [iconWidth, iconHeight] = groupActor._iconBin.get_transformed_size();
+        assertNear(iconX + iconWidth / 2, front.x + front.width / 2, 'Group icon centers on the front preview');
+        assertNear(iconY + iconHeight / 2, front.y + front.height, 'Group icon straddles the bottom edge of the front preview');
+        const outset = (4 + 3) * view._themeScale;
+        assertNear(groupActor._groupOutline.x, geometry.x + geometry.previewX - outset, 'Group outline follows stack horizontal bounds');
+        assertNear(groupActor._groupOutline.y, geometry.y + geometry.previewY - outset, 'Group outline follows stack vertical bounds');
+        assertNear(groupActor._groupOutline.width, geometry.previewWidth + 2 * outset, 'Group outline follows stack width');
+        assertNear(groupActor._groupOutline.height, geometry.previewHeight + 2 * outset, 'Group outline follows stack height');
         console.log('PASS: group icons paint above stacked previews and group outlines follow stack bounds');
         for (const {clone} of view._cloneEntries)
             assert(!clone.clip_to_allocation && !clone.has_effects(), 'Previews preserve native shadows and corners');

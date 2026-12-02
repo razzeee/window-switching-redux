@@ -73,6 +73,10 @@ function createSession(t, action = Meta.KeyBindingAction.NONE) {
         _grab: {},
         _view: {
             get groupOrder() { return getGroupIndices(session._targets, application).toReversed(); },
+            get navigationRows() {
+                const indices = session._enteredApplication ? this.groupOrder : getTopLevelIndices(session._targets);
+                return [indices.map((index, centerX) => ({index, centerX}))];
+            },
             activateFocusedScopeButton: () => false,
             setSelection: index => selections.push(index),
             enterGroup: app => groupChanges.push(app),
@@ -244,6 +248,48 @@ test('Enter opens at the visual start; Tab follows visual order and Escape leave
     assert.equal(session._selectedIndex, groupIndex);
     assert.deepEqual(groupChanges, [application, null]);
     assert.deepEqual(finishes, []);
+});
+
+test('Tab follows displayed rows after the layout reorders targets', t => {
+    const {session} = createSession(t, Meta.KeyBindingAction.SWITCH_APPLICATIONS);
+    const group = session._targets.findIndex(target => target.kind === 'app-group');
+    const displayed = [[0, group], [1, 2, 3, 4, 5]];
+    Object.defineProperty(session._view, 'navigationRows', {
+        value: displayed.map(row => row.map((index, centerX) => ({index, centerX}))),
+    });
+    for (const index of [...displayed.flat().slice(1), 0]) {
+        press(session, 'Tab', 8);
+        assert.equal(session._selectedIndex, index);
+    }
+});
+
+test('arrows and repeated switching shortcuts follow the current displayed rows', t => {
+    const {session} = createSession(t);
+    const rows = [
+        [{index: 3, centerX: 80}, {index: 0, centerX: 220}],
+        [{index: 2, centerX: 50}, {index: 1, centerX: 160}, {index: 4, centerX: 230}],
+    ];
+    Object.defineProperty(session._view, 'navigationRows', {value: rows});
+    for (const [key, index] of [['Down', 4], ['Up', 0], ['Left', 3], ['Up', 2], ['Right', 1], ['Down', 0]]) {
+        press(session, key);
+        assert.equal(session._selectedIndex, index);
+    }
+    session.advance(1);
+    assert.equal(session._selectedIndex, 2);
+    rows.reverse();
+    press(session, 'Tab', 1);
+    assert.equal(session._selectedIndex, 0, 'Shift+Tab wraps using the updated layout');
+    press(session, 'Tab');
+    assert.equal(session._selectedIndex, 2, 'Unbound Tab also follows the new rows');
+});
+
+test('a vertical arrow in a single row preserves the last movement direction', t => {
+    const {session} = createSession(t);
+    press(session, 'Right');
+    const selected = session._selectedIndex;
+    press(session, 'Up');
+    assert.equal(session._lastDirection, 1);
+    assert.equal(session._selectedIndex, selected);
 });
 
 test('an unrelated action and key are consumed without changing selection', t => {
