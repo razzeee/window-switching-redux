@@ -2,16 +2,18 @@
 // Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript
 // and can maintain this code.
 
-function freezeRecord(record) {
+function freezeRecord(record, mruIndex) {
     return Object.freeze({
         window: record.window,
         auxiliarySurfaces: Object.freeze([...record.auxiliarySurfaces]),
         application: record.application,
+        monitor: record.monitor,
+        mruIndex,
     });
 }
 
 function directTarget(record) {
-    return Object.freeze({kind: 'direct-window', ...record});
+    return Object.freeze({...record, kind: 'direct-window'});
 }
 
 function groupedTarget(record) {
@@ -22,6 +24,7 @@ function groupTarget(application, records) {
     return Object.freeze({
         kind: 'app-group',
         application,
+        monitor: records[0].monitor,
         windows: Object.freeze(records),
     });
 }
@@ -33,10 +36,17 @@ function countApplicationWindows(records) {
     return applicationCounts;
 }
 
+function expandGroups(topLevel) {
+    return Object.freeze(topLevel.flatMap(target => target.kind === 'app-group'
+        ? [target, ...target.windows]
+        : [target]));
+}
+
 export function buildTraversal(windowRecords, recentLimit) {
     const records = windowRecords.map(freezeRecord);
     const targets = records.slice(0, recentLimit).map(directTarget);
-    const groups = new Map();
+    const groupsByMonitor = new Map();
+    const groups = [];
     const applicationCounts = countApplicationWindows(records);
 
     records.slice(recentLimit).forEach(record => {
@@ -45,18 +55,21 @@ export function buildTraversal(windowRecords, recentLimit) {
             return;
         }
 
-        if (!groups.has(record.application))
-            groups.set(record.application, []);
-
-        groups.get(record.application).push(record);
+        if (!groupsByMonitor.has(record.monitor))
+            groupsByMonitor.set(record.monitor, new Map());
+        const local = groupsByMonitor.get(record.monitor);
+        if (!local.has(record.application)) {
+            const members = [];
+            local.set(record.application, members);
+            groups.push(members);
+        }
+        local.get(record.application).push(groupedTarget(record));
     });
 
-    for (const [application, group] of groups) {
-        targets.push(groupTarget(application, group));
-        targets.push(...group.map(groupedTarget));
-    }
+    for (const group of groups)
+        targets.push(groupTarget(group[0].application, group));
 
-    return Object.freeze(targets);
+    return expandGroups(targets);
 }
 
 export function getInitialSelection(targets, startingWindow, direction) {
@@ -78,11 +91,24 @@ export function getTopLevelIndices(targets) {
         target.kind === 'grouped-window' ? [] : [index]));
 }
 
-export function getGroupIndices(targets, application) {
+export function sameGroup(first, second) {
+    return first.application === second.application && first.monitor === second.monitor;
+}
+
+export function getGroupIndex(targets, group) {
+    return targets.findIndex(target => target.kind === 'app-group' && sameGroup(target, group));
+}
+
+export function getGroupIndices(targets, group) {
     return Object.freeze(targets.flatMap((target, index) =>
-        target.kind === 'grouped-window' && target.application === application
+        target.kind === 'grouped-window' && sameGroup(target, group)
             ? [index]
             : []));
+}
+
+export function getLastApplicationWindowIndex(targets, application) {
+    const windows = targets.filter(target => target.kind !== 'app-group' && target.application === application);
+    return windows.length === 1 ? targets.indexOf(windows[0]) : -1;
 }
 
 export function moveInScope(selectedIndex, direction, indices) {
@@ -134,7 +160,7 @@ function targetsMatch(current, previous) {
     if (previous.kind === 'app-group' && current.kind === 'direct-window')
         return previous.windows.some(record => record.window === current.window);
     if (current.kind === 'app-group' || previous.kind === 'app-group')
-        return current.kind === previous.kind && current.application === previous.application;
+        return current.kind === previous.kind && sameGroup(current, previous);
     return current.window === previous.window;
 }
 
@@ -151,14 +177,22 @@ function withoutWindow(targets, removedWindow) {
                 survivors.push(directTarget(windows[0]));
             else if (windows.length > 0)
                 survivors.push(groupTarget(target.application, windows));
-        } else if (target.window !== removedWindow) {
-            if (target.kind === 'grouped-window' && applicationCounts.get(target.application) === 1)
-                continue;
+        } else if (target.kind === 'direct-window' && target.window !== removedWindow) {
             survivors.push(target);
         }
     }
 
-    return Object.freeze(survivors);
+    const groups = survivors.filter(target => target.kind === 'app-group');
+    if (groups.length > 1 && groups[0].monitor !== undefined) {
+        groups.sort((a, b) => a.windows[0].mruIndex - b.windows[0].mruIndex);
+        let nextGroup = 0;
+        for (const [index, target] of survivors.entries()) {
+            if (target.kind === 'app-group')
+                survivors[index] = groups[nextGroup++];
+        }
+    }
+
+    return expandGroups(survivors);
 }
 
 export function removeWindowFromTraversal(targets, selectedIndex, removedWindow, direction) {

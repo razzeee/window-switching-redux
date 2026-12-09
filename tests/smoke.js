@@ -291,7 +291,7 @@ async function testEnlargedTitles(view, groupIndex) {
         }
     };
     await check(false);
-    view.enterGroup(view._targets[groupIndex].application);
+    view.enterGroup(view._targets[groupIndex]);
     await Scripting.sleep(300);
     await Scripting.waitLeisure();
     await check(true);
@@ -326,7 +326,7 @@ async function testLiveTheme(view, groupIndex, childIndex) {
 
         for (const entered of [false, true]) {
             if (entered)
-                view.enterGroup(view._targets[groupIndex].application);
+                view.enterGroup(view._targets[groupIndex]);
             view.setSelection(entered ? childIndex : directIndex);
             context.set_font(originalFont);
             await settle();
@@ -370,7 +370,7 @@ function assertSelection(view, index, message, selectionActor = view._targetActo
         `${message}: exactly one selected-style actor at index ${index}`);
 }
 
-async function testPreviewMapping(view, application) {
+async function testPreviewMapping(view, group) {
     const settle = async () => {
         await Scripting.sleep(300);
         await Scripting.waitLeisure();
@@ -389,7 +389,7 @@ async function testPreviewMapping(view, application) {
     // Exercise backing resizes while previews remain at the edges.
     const direct = view._cloneEntries.find(entry => view._targets[entry.targetIndex].kind === 'direct-window');
     view._rebasePreview(direct, {width: 1000, height: 750});
-    view.enterGroup(application);
+    view.enterGroup(group);
     await settle();
     check(true);
     view._rebasePreview(direct, {width: 1100, height: 825});
@@ -400,7 +400,7 @@ async function testPreviewMapping(view, application) {
     check(false);
     await settle();
     view._rebasePreview(direct, {width: 1000, height: 750});
-    view.enterGroup(application);
+    view.enterGroup(group);
     await Scripting.sleep(20);
     view.leaveGroup();
     await settle();
@@ -638,7 +638,7 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         const distance = Math.hypot(shortReleaseX - pressX, shortReleaseY - pressY);
         assert(distance > 0 && distance < 36, `Short chevron drag stays below 36px, got ${distance}`);
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-        assert(session !== null && session._enteredApplication === null,
+        assert(session !== null && session._enteredGroup === null,
             'Short chevron drag outside button onto parent must not activate group or enter');
         assert(Main.modalCount === modalCount + 1, 'Short chevron drag retains modal');
         console.log('PASS: short chevron drag cancels without falling through to parent click gesture');
@@ -646,12 +646,12 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         await motion(2, global.stage.height - 2);
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-        assert(session !== null && session._enteredApplication === null,
+        assert(session !== null && session._enteredGroup === null,
             'Down chevron release outside must not enter or activate');
         await pointAtActor(group._downChevron);
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-        assert(session !== null && session._enteredApplication === targets[groupIndex].application,
+        assert(session !== null && session._enteredGroup.application === targets[groupIndex].application,
             'Down chevron click enters group instead of activating parent');
         assert(!group._downChevron.visible && group._returnButton.mapped, 'Entering replaces the down chevron with the dimmed background');
         assert(group._returnButton.get_paint_opacity() === 255, 'The dimmed background is painted after entrance');
@@ -673,7 +673,7 @@ async function testSession(SwitcherSession, targets, startingWindow, groupIndex,
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         await button(Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
         check(groupIndex, 'Background click leaves group without activating parent');
-        assert(session._enteredApplication === null && group._downChevron.visible && !group._returnButton.visible,
+        assert(session._enteredGroup === null && group._downChevron.visible && !group._returnButton.visible,
             'Leaving restores collapsed scope and chevrons');
         console.log('PASS: real chevron clicks and outside releases preserve modal and do not activate parent');
 
@@ -778,17 +778,17 @@ async function testScopeButtonConfirmation(SwitcherSession, targets, startingWin
                 assert(accessible instanceof Atk.Component, 'Scope button exposes real ATK focus');
                 assert(accessible.grab_focus(), 'ATK focuses active scope button');
                 assert(global.stage.get_key_focus() === scopeButton, 'Scope button retains ATK focus');
-                assert((session._enteredApplication !== null) === entered, 'Focus alone does not change scope');
+                assert((session._enteredGroup !== null) === entered, 'Focus alone does not change scope');
                 await key(symbol, symbol === Clutter.KEY_Return || symbol === Clutter.KEY_space);
                 assert(session !== null && Main.modalCount === modalCount + 1, 'Scope button confirmation retains session and grab');
-                assert(session._enteredApplication === (entered ? null : application), 'Confirmation operates the focused scope button');
+                assert(entered ? session._enteredGroup === null : session._enteredGroup.application === application, 'Confirmation operates the focused scope button');
                 assert(global.stage.get_key_focus() === view._targetActors[session._selectedIndex], 'Scope transition restores target focus');
                 assert(!scopeButton.visible && !scopeButton.can_focus, 'Operated scope button becomes hidden and unfocusable');
                 assert(scopeButton.get_accessible().grab_focus(), 'ATK can request even a hidden actor');
                 assert(global.stage.get_key_focus() === view._targetActors[session._selectedIndex], 'Hidden scope button focus normalizes to selected target');
             }
             await key(symbol);
-            assert(session._enteredApplication === application, 'Confirming the selected stack opens it again');
+            assert(session._enteredGroup.application === application, 'Confirming the selected stack opens it again');
             const expected = targets[view.groupOrder[0]].window;
             await key(symbol);
             assert(session === null && Main.modalCount === modalCount, 'Confirming the individual window finishes the session');
@@ -849,7 +849,7 @@ export async function run() {
         assertWorkArea(view, workArea);
         await checkSelectionPixels(view, targets.findIndex(target => target.kind === 'direct-window'));
         await checkSelectionPixels(view, groupIndex);
-        view.enterGroup(targets[groupIndex].application);
+        view.enterGroup(targets[groupIndex]);
         await Scripting.sleep(300);
         await checkSelectionPixels(view, childIndex);
         view.leaveGroup();
@@ -880,7 +880,7 @@ export async function run() {
         await testTitleNotification(view);
         await testLabel(view, childIndex);
         await testLiveTheme(view, groupIndex, childIndex);
-        await testPreviewMapping(view, targets[groupIndex].application);
+        await testPreviewMapping(view, targets[groupIndex]);
 
         const retainedPreviews = new Map(view._cloneEntries.map(entry => [entry.surface, entry.clone]));
         const checkRebuild = prepareHoveredTeardown(view, groupIndex, childIndex);

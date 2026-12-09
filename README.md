@@ -27,9 +27,14 @@ gnome-extensions enable window-switching-redux@razzeee.github.io
 ```
 
 Press and release your **Switch applications** shortcut to return to the previous
-window. Hold the modifier instead to browse. The picker opens on the monitor
+window. Hold the modifier instead to browse. By default, the picker opens on the monitor
 under your pointer. It follows GNOME’s `current-workspace-only` app-switcher
 setting and can select windows on other monitors.
+
+Turn on **Separate Overlays by Monitor** in the extension's preferences to show
+each window on its own monitor. The switcher still picks the four most recent
+windows across all monitors. Tab keeps the same order. Use the arrow keys to
+move to a neighboring monitor.
 
 ## Find a window
 
@@ -40,8 +45,9 @@ most recently used window in that stack, just release the switching modifier.
 
 | While the picker is open | What happens |
 | --- | --- |
-| Tab / Shift+Tab or Left / Right | Move forward or back through the previews in row order, wrapping at either end. |
-| Up / Down | Pick the nearest preview in the row above or below. |
+| Tab / Shift+Tab | Move forward or back through the previews, wrapping at either end. |
+| Left / Right | Move through the row. At its edge, cross to a neighboring overlay if one is visible in that direction, or continue in row order. |
+| Up / Down | Pick the nearest preview in the row above or below. At the top or bottom, cross to a neighboring overlay in that direction or wrap within the grid. |
 | Enter, Space, or click on a stack | Open the stack with its newest window selected. |
 | Esc inside a stack, or click the dimmed background | Return to the grid with the stack selected. |
 | Release the switching modifier | Focus the selected window, or the newest window in the selected stack. |

@@ -11,14 +11,19 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
+    getGroupIndex,
     getGroupIndices,
     getInitialSelection,
+    getLastApplicationWindowIndex,
     getScopedRemovalSelection,
     getTopLevelIndices,
     moveInScope,
     removeWindowFromTraversal,
+    sameGroup,
 } from './windowModel.js';
 import {SwitcherView} from './switcherView.js';
+import {nearestAlignedTarget} from './switcherLayout.js';
+import {MonitorSwitcherView} from './switcherMonitorView.js';
 
 function primaryModifier(mask) {
     let primary = 0;
@@ -36,7 +41,7 @@ class SwitcherSession extends St.Widget {
 
         this._targets = targets;
         this._selectedIndex = getInitialSelection(targets, startingWindow, direction);
-        this._enteredApplication = null;
+        this._enteredGroup = null;
         this._lastDirection = direction;
         this._modifierMask = primaryModifier(modifierMask);
         this._timestamp = timestamp;
@@ -54,14 +59,15 @@ class SwitcherSession extends St.Widget {
         this.set_size(global.stage.width, global.stage.height);
         Main.uiGroup.add_child(this);
 
-        this._view = new SwitcherView(this._targets, {
+        const View = this._targets.some(target => target.monitor !== this._targets[0].monitor) ? MonitorSwitcherView : SwitcherView;
+        this._view = new View(this._targets, {
             confirmTarget: (index, timestamp) => this._confirmIndex(index, timestamp),
-            enterGroupRequested: application => this._enterGroup(application),
+            enterGroupRequested: group => this._enterGroup(group),
             leaveGroupRequested: () => this._leaveGroup(),
             pointerMoved: (index, event) => this._onPointerMotion(index, event),
             targetFocused: index => this._selectIndex(index),
             closeRequested: index => this._requestClose(index),
-        });
+        }, this._targets[0].monitor);
         this.add_child(this._view);
         this._view.build();
         this._connectWindowSignals();
@@ -138,52 +144,45 @@ class SwitcherSession extends St.Widget {
             this._lastDirection = direction;
     }
 
-    _enterGroup(application = null) {
-        const target = application === null
-            ? this._targets[this._selectedIndex]
-            : this._targets.find(candidate =>
-                candidate.kind === 'app-group' &&
-                candidate.application === application);
-        if (target === undefined || target.kind !== 'app-group')
-            return;
-
-        if (target.windows.length === 0)
+    _enterGroup(group = this._targets[this._selectedIndex]) {
+        if (group?.kind !== 'app-group' || group.windows.length === 0)
             return;
         this._pointerPosition = global.get_pointer().slice(0, 2);
-        this._enteredApplication = target.application;
-        this._view.enterGroup(target.application);
+        this._enteredGroup = group;
+        this._view.enterGroup(group);
         this._selectedIndex = this._view.groupOrder[0];
         this._view.setSelection(this._selectedIndex);
     }
 
     _moveByArrow(symbol) {
-        const rows = this._view.navigationRows;
+        const horizontal = symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right;
         const backwards = symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Up;
         const direction = backwards ? -1 : 1;
-        if (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right) {
+        if (this._enteredGroup === null && this._view.hasMultipleOverlays) {
+            this._moveSelection(this._view.spatialNeighbor(this._selectedIndex, horizontal, direction), direction);
+            return;
+        }
+        if (horizontal) {
             this.advance(direction);
             return;
         }
 
+        const rows = this._view.navigationRows;
         const rowIndex = rows.findIndex(row => row.some(target => target.index === this._selectedIndex));
         if (rowIndex < 0 || rows.length < 2)
             return;
-        const {centerX} = rows[rowIndex].find(target => target.index === this._selectedIndex);
+        const origin = rows[rowIndex].find(target => target.index === this._selectedIndex);
         const nextRow = rows[(rowIndex + direction + rows.length) % rows.length];
-        const nearest = nextRow.reduce((best, target) =>
-            Math.abs(target.centerX - centerX) < Math.abs(best.centerX - centerX) ? target : best);
-        this._moveSelection(nearest.index, direction);
+        this._moveSelection(nearestAlignedTarget(nextRow, origin, 'centerX').index, direction);
     }
 
     _leaveGroup() {
-        if (this._enteredApplication === null)
+        if (this._enteredGroup === null)
             return;
 
         this._pointerPosition = global.get_pointer().slice(0, 2);
-        const groupIndex = this._targets.findIndex(target =>
-            target.kind === 'app-group' &&
-            target.application === this._enteredApplication);
-        this._enteredApplication = null;
+        const groupIndex = this._targets.indexOf(this._enteredGroup);
+        this._enteredGroup = null;
         if (groupIndex === -1)
             return;
         this._selectedIndex = groupIndex;
@@ -203,8 +202,7 @@ class SwitcherSession extends St.Widget {
         }
 
         const previousTargets = this._targets;
-        const previousSelected = previousTargets[this._selectedIndex];
-        const previousApplication = this._enteredApplication;
+        let previousIndex = this._selectedIndex;
         const result = removeWindowFromTraversal(
             previousTargets, this._selectedIndex, window, this._lastDirection);
         this._targets = result.targets;
@@ -215,48 +213,26 @@ class SwitcherSession extends St.Widget {
             return;
         }
 
-        if (previousApplication !== null) {
-            const previousGroupIndices = this._view.groupOrder;
-            const groupIndices = getGroupIndices(this._targets, previousApplication);
-            if (groupIndices.length === 0) {
-                this._enteredApplication = null;
-                const previousGroupIndex = previousTargets.findIndex(target =>
-                    target.kind === 'app-group' &&
-                    target.application === previousApplication);
-                const topLevelIndices = getTopLevelIndices(this._targets);
-                const appWindows = topLevelIndices.filter(index => this._targets[index].application === previousApplication);
-                this._selectedIndex = appWindows.length === 1 ? appWindows[0] : getScopedRemovalSelection(
-                    previousTargets,
-                    this._targets,
-                    previousGroupIndex,
-                    this._lastDirection,
-                    this._view.topLevelOrder,
-                    topLevelIndices);
-            } else {
-                this._selectedIndex = getScopedRemovalSelection(
-                    previousTargets,
-                    this._targets,
-                    previousTargets.indexOf(previousSelected),
-                    this._lastDirection,
-                    previousGroupIndices,
-                    groupIndices);
+        let lastWindowIndex = -1;
+        if (this._enteredGroup !== null) {
+            const groupIndex = getGroupIndex(this._targets, this._enteredGroup);
+            if (groupIndex < 0) {
+                lastWindowIndex = getLastApplicationWindowIndex(this._targets, this._enteredGroup.application);
+                previousIndex = previousTargets.indexOf(this._enteredGroup);
             }
-        } else {
-            const topLevelIndices = getTopLevelIndices(this._targets);
-            this._selectedIndex = getScopedRemovalSelection(
-                previousTargets,
-                this._targets,
-                previousTargets.indexOf(previousSelected),
-                this._lastDirection,
-                this._view.topLevelOrder,
-                topLevelIndices);
+            this._enteredGroup = this._targets[groupIndex] ?? null;
         }
+        const entered = this._enteredGroup !== null;
+        this._selectedIndex = lastWindowIndex >= 0 ? lastWindowIndex : getScopedRemovalSelection(
+            previousTargets, this._targets, previousIndex, this._lastDirection,
+            entered ? this._view.groupOrder : this._view.topLevelOrder,
+            entered ? getGroupIndices(this._targets, this._enteredGroup) : getTopLevelIndices(this._targets));
 
         this._view.setTargets(this._targets);
-        if (this._enteredApplication === null)
+        if (this._enteredGroup === null)
             this._view.leaveGroup();
         else
-            this._view.enterGroup(this._enteredApplication);
+            this._view.enterGroup(this._enteredGroup);
         this._view.setSelection(this._selectedIndex);
     }
 
@@ -274,12 +250,11 @@ class SwitcherSession extends St.Widget {
             return false;
 
         const target = this._targets[index];
-        if (this._enteredApplication !== null) {
-            if (target.kind !== 'grouped-window' || target.application !== this._enteredApplication)
+        if (this._enteredGroup !== null) {
+            if (target.kind !== 'grouped-window' || !sameGroup(target, this._enteredGroup))
                 return false;
         } else if (target.kind === 'grouped-window') {
-            index = this._targets.findIndex(candidate =>
-                candidate.kind === 'app-group' && candidate.application === target.application);
+            index = getGroupIndex(this._targets, target);
             if (index < 0)
                 return false;
         }
@@ -337,7 +312,8 @@ class SwitcherSession extends St.Widget {
             this._focusCloseConfirmation(window);
         });
         this._closeRequests.set(window, timer);
-        this._lastDirection = 1;
+        if (this._targets[index].monitor === undefined)
+            this._lastDirection = 1;
         window.delete(global.get_current_time());
     }
 
@@ -391,21 +367,21 @@ class SwitcherSession extends St.Widget {
             return Clutter.EVENT_STOP;
         const symbol = event.get_key_symbol();
         const arrow = [Clutter.KEY_Left, Clutter.KEY_Right, Clutter.KEY_Up, Clutter.KEY_Down].includes(symbol);
-        if (this._enteredApplication !== null && (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right)) {
+        if (this._enteredGroup !== null && (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right)) {
             this._moveByArrow(symbol);
             return Clutter.EVENT_STOP;
         }
         const tab = symbol === Clutter.KEY_Tab || symbol === Clutter.KEY_ISO_Left_Tab;
         if (symbol === Clutter.KEY_Escape) {
             if (!(event.get_flags() & Clutter.EventFlags.FLAG_REPEATED)) {
-                if (this._enteredApplication !== null)
+                if (this._enteredGroup !== null)
                     this._leaveGroup();
                 else
                     this._finish(false, false, event.get_time());
             }
             return Clutter.EVENT_STOP;
         }
-        const action = this._enteredApplication !== null && tab ? Meta.KeyBindingAction.NONE :
+        const action = this._enteredGroup !== null && tab ? Meta.KeyBindingAction.NONE :
             global.display.get_keybinding_action(event.get_key_code(), event.get_state());
         if (action === Meta.KeyBindingAction.SWITCH_APPLICATIONS) {
             this.advance(1);
@@ -449,7 +425,7 @@ class SwitcherSession extends St.Widget {
             this._view = null;
         }
         this._targets = Object.freeze([]);
-        this._enteredApplication = null;
+        this._enteredGroup = null;
         this._onFinished = null;
         this._pointerPosition = null;
         super.destroy();

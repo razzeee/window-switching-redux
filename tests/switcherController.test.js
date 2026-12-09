@@ -116,7 +116,7 @@ function setup(t, tabs, currentTime = 1000) {
         get_tab_list(type, scope) {tabCalls.push([type, scope]); return tabs;},
         sort_windows_by_stacking: windows => [...windows].sort((a, b) => a.stack - b.stack),
     };
-    const controller = new SwitcherController();
+    const controller = new SwitcherController({get_boolean: () => false});
     t.after(() => {
         if (controller._settings !== null)
             controller.destroy();

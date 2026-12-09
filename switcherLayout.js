@@ -6,6 +6,50 @@ export const ICON_SIZE = 64;
 export const CHEVRON_SIZE = 24;
 const MARGIN = 48;
 
+export function nearestAlignedTarget(targets, origin, coordinate) {
+    return targets.reduce((best, target) =>
+        Math.abs(target[coordinate] - origin[coordinate]) < Math.abs(best[coordinate] - origin[coordinate]) ? target : best);
+}
+
+export function spatialNeighbor(grids, monitor, index, horizontal, direction) {
+    const {area, rows} = grids.get(monitor);
+    const rowIndex = rows.findIndex(row => row.some(target => target.index === index));
+    const row = rows[rowIndex];
+    const column = row.findIndex(target => target.index === index);
+    const origin = row[column];
+    if (horizontal && row[column + direction])
+        return row[column + direction].index;
+    if (!horizontal && rows[rowIndex + direction])
+        return nearestAlignedTarget(rows[rowIndex + direction], origin, 'centerX').index;
+
+    const along = horizontal ? 'x' : 'y';
+    const across = horizontal ? 'y' : 'x';
+    const length = horizontal ? 'width' : 'height';
+    const breadth = horizontal ? 'height' : 'width';
+    const alignment = horizontal ? 'centerY' : 'centerX';
+    const edge = direction > 0 ? 0 : -1;
+    let next = null;
+    let distance = Infinity;
+    for (const {area: other, rows: otherRows} of grids.values()) {
+        const gap = direction > 0 ? other[along] - area[along] - area[length] : area[along] - other[along] - other[length];
+        const overlap = Math.min(area[across] + area[breadth], other[across] + other[breadth]) - Math.max(area[across], other[across]);
+        if (gap < 0 || gap > distance || overlap <= 0)
+            continue;
+        const candidates = horizontal ? otherRows.map(line => line.at(edge)) : otherRows.at(edge);
+        const candidate = nearestAlignedTarget(candidates, origin, alignment);
+        next = gap < distance ? candidate : nearestAlignedTarget([next, candidate], origin, alignment);
+        distance = gap;
+    }
+    if (next)
+        return next.index;
+    if (horizontal) {
+        const targets = rows.flat();
+        const offset = targets.indexOf(origin);
+        return targets[(offset + direction + targets.length) % targets.length].index;
+    }
+    return nearestAlignedTarget(rows.at(direction > 0 ? 0 : -1), origin, 'centerX').index;
+}
+
 function inset(area, horizontal, vertical = horizontal) {
     return {x: area.x + horizontal, y: area.y + vertical,
         width: Math.max(1, area.width - horizontal * 2), height: Math.max(1, area.height - vertical * 2)};

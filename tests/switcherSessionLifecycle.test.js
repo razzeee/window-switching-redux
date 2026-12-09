@@ -46,7 +46,11 @@ export class SwitcherView {
     }
     setSelection(index) { this.calls.push(['selection', index]); state.calls.push('selection'); state.focus = {view: this, index}; }
     setTargets(targets) { this.targets = targets; this.calls.push(['targets', targets]); }
-    enterGroup(app) { this.groupOrder = this.targets.flatMap((target, index) => target.kind === 'grouped-window' && target.application === app ? [index] : []); this.calls.push(['enter', app]); }
+    enterGroup(group) {
+        this.groupOrder = this.targets.flatMap((target, index) =>
+            target.kind === 'grouped-window' && target.application === group.application && target.monitor === group.monitor ? [index] : []);
+        this.calls.push(['enter', group]);
+    }
     leaveGroup() { this.groupOrder = null; this.calls.push(['leave']); }
     activateFocusedScopeButton() { return false; }
     setExitTarget(index) { this.calls.push(['exit', index]); }
@@ -84,6 +88,7 @@ const modules = new Map([
     ['gi://GLib', `export {GLib as default} from '${fakeURL}'`],
     ['gi://St', `import {Widget} from '${fakeURL}'; export default {Widget}`],
     ['./switcherView.js', `export {SwitcherView} from '${fakeURL}'`],
+    ['./switcherMonitorView.js', 'export class MonitorSwitcherView {}'],
     ['resource:///org/gnome/shell/ui/main.js', `export * from '${fakeURL}'`],
 ]);
 const hooks = registerHooks({resolve(specifier, context, nextResolve) {
@@ -144,9 +149,9 @@ for (const entered of [false, true]) {
             view.setTargets(session._targets);
             session._selectedIndex = 0;
             if (entered)
-                session._enterGroup(application);
+                session._enterGroup(session._targets[0]);
             windows[removed].emit('unmanaged');
-            assert.equal(session._enteredApplication, null);
+            assert.equal(session._enteredGroup, null);
             assert.equal(session._targets.length, 1);
             assert.equal(session._targets[session._selectedIndex].kind, 'direct-window');
             assert.equal(session._targets[session._selectedIndex].window, windows[1 - removed]);
@@ -157,6 +162,51 @@ for (const entered of [false, true]) {
     }
 }
 
+for (const direction of [-1, 1]) {
+    for (const lastWindow of [false, true]) {
+        test(`closing an entered monitor group respects global app count, lastWindow=${lastWindow}, direction=${direction}`, t => {
+            const {session, view, windows} = start(t, 0, 0, lastWindow ? 4 : 5);
+            const application = {};
+            const records = windows.map((window, index) => ({
+                window,
+                application: [1, 3, 4].includes(index) ? application : null,
+                monitor: index === 4 || (lastWindow && index === 1) ? 1 : 0,
+                auxiliarySurfaces: [],
+            }));
+            session._targets = buildTraversal(records, 3);
+            view.setTargets(session._targets);
+            const localHeader = session._targets.findIndex(target => target.kind === 'app-group' && target.monitor === 0);
+            const remainingHeaders = view.topLevelOrder.filter(index => index > localHeader);
+            Object.defineProperty(view, 'topLevelOrder', {value: [1, 0, localHeader, 2, ...remainingHeaders]});
+            session._enterGroup(session._targets[localHeader]);
+            assert.equal(session._targets[session._selectedIndex].window, windows[3]);
+            if (!lastWindow) {
+                const remoteChild = session._targets.findIndex(target => target.window === windows[4]);
+                assert.equal(session._selectIndex(remoteChild), false);
+            }
+            session._lastDirection = direction;
+            windows[3].emit('unmanaged');
+            assert.equal(session._enteredGroup, null);
+            const expected = lastWindow ? windows[1] : windows[direction < 0 ? 0 : 2];
+            assert.equal(session._targets[session._selectedIndex].window, expected);
+        });
+    }
+}
+
+test('closing a collapsed group follows visual order despite a remote survivor', t => {
+    const {session, view, windows} = start(t, 0, 0, 3);
+    const application = {};
+    session._targets = buildTraversal(windows.map((window, index) => ({
+        window, application: index === 1 ? null : application,
+        monitor: index === 0 ? 1 : 0, auxiliarySurfaces: [],
+    })), 2);
+    view.setTargets(session._targets);
+    view.focus(2);
+    session._lastDirection = -1;
+    windows[2].emit('unmanaged');
+    assert.equal(session._targets[session._selectedIndex].window, windows[1]);
+});
+
 for (const synchronous of [false, true]) {
     test(`finish uses canonical cleanup after view handoff, synchronous=${synchronous}`, t => {
         const fixture = start(t);
@@ -164,7 +214,7 @@ for (const synchronous of [false, true]) {
         const application = {};
         session._targets = buildTraversal(windows.map(window => ({window, application, auxiliarySurfaces: []})), 0);
         view.setTargets(session._targets);
-        session._enterGroup(application);
+        session._enterGroup(session._targets[0]);
         const destroy = t.mock.method(session, 'destroy');
         let callbacks = 0;
         session._onFinished = (finishedSession, exitView) => {
@@ -184,7 +234,7 @@ for (const synchronous of [false, true]) {
         session._finish(!synchronous, synchronous, 700);
         assert.equal(callbacks, 1);
         assert.equal(destroy.mock.callCount(), 1);
-        assert.equal(session._enteredApplication, null);
+        assert.equal(session._enteredGroup, null);
         assert.deepEqual(session._targets, []);
         assert.equal(session._pointerPosition, null);
         assert.deepEqual(state.calls.slice(-2), ['finished', 'native-destroy']);

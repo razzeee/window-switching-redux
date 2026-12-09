@@ -317,10 +317,10 @@ test('title changes update grouped window names and remeasure labels without reb
 
 for (const phase of ['enter', 'return', 'entrance']) {
     test(`title notification preserves active composition and label transitions during ${phase}`, () => {
-        const {view, record, application, flush} = fixture({entered: true, animations: true});
+        const {view, record, flush} = fixture({entered: true, animations: true});
         view.leaveGroup();
         if (phase === 'enter')
-            view.enterGroup(application);
+            view.enterGroup(view._targets[1]);
         else if (phase === 'entrance')
             view._applyComposition(true, 220, true);
         const labels = [view._targetActors[2]._selectionLabel];
@@ -464,7 +464,7 @@ test('unchanged buffer notifications do not interrupt an active composition tran
 for (const animations of [false, true]) {
     for (const rebase of [false, true]) {
         test(`out-of-scope previews remain visible but inactive in place, animations=${animations}, rebase=${rebase}`, () => {
-            const {view, application} = fixture({entered: true, animations});
+            const {view} = fixture({entered: true, animations});
             view.leaveGroup();
             for (const entry of view._cloneEntries) {
                 entry.clone.finishTransition();
@@ -472,7 +472,7 @@ for (const animations of [false, true]) {
                 if (rebase && entry.targetIndex === 0)
                     view._rebasePreview(entry, {width: 1000, height: 750});
             }
-            view.enterGroup(application);
+            view.enterGroup(view._targets[1]);
             for (const entry of view._cloneEntries) {
                 if (animations)
                     assert.equal(entry.clone.visible, true, 'stay visible during fade');
@@ -499,13 +499,13 @@ for (const animations of [false, true]) {
 
 for (const phase of [0, 1]) {
     test(`return interrupts edge movement at phase ${phase}`, () => {
-        const {view, application} = fixture({entered: true, animations: true});
+        const {view} = fixture({entered: true, animations: true});
         view.leaveGroup();
         const entry = view._cloneEntries[0];
         entry.clone.finishTransition();
         entry.clone.finishTransition();
         view._rebasePreview(entry, {width: 1000, height: 750});
-        view.enterGroup(application);
+        view.enterGroup(view._targets[1]);
         if (phase === 1)
             entry.clone.finishTransition();
         view.leaveGroup();

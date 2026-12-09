@@ -23,7 +23,8 @@ function resolveRootWindow(window, attachedSurfaces = []) {
 }
 
 export class SwitcherController {
-    constructor() {
+    constructor(extensionSettings) {
+        this._extensionSettings = extensionSettings;
         this._settings = new Gio.Settings({
             schema_id: 'org.gnome.shell.app-switcher',
         });
@@ -45,6 +46,7 @@ export class SwitcherController {
     }
 
     _snapshot() {
+        const separate = this._extensionSettings.get_boolean('separate-overlays-by-monitor');
         const workspace = this._settings.get_boolean('current-workspace-only')
             ? global.workspace_manager.get_active_workspace()
             : null;
@@ -73,6 +75,7 @@ export class SwitcherController {
             if (!recordsByWindow.has(window)) {
                 recordsByWindow.set(window, {
                     window,
+                    monitor: separate ? window.get_monitor() : undefined,
                     auxiliarySurfaces: new Set(),
                     application: tracker.get_window_app(window),
                 });
@@ -165,6 +168,7 @@ export class SwitcherController {
             BACKWARD_BINDING, Shell.ActionMode.NORMAL, this._stockHandler);
 
         this._settings = null;
+        this._extensionSettings = null;
         this._bindingHandler = null;
         this._stockHandler = null;
     }
