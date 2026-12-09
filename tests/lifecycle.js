@@ -156,7 +156,7 @@ export async function testLifecycle(extension) {
                 'Collapsed ATK child and previous selection differ from the group activation destination');
             const view = focused._view;
             const child = view._targetActors[childIndex];
-            assert(focused._enteredApplication === null && child.mapped && !child.can_focus,
+            assert(focused._enteredGroup === null && child.mapped && !child.can_focus,
                 'Collapsed child is visible but excluded from keyboard traversal');
             const accessible = child.get_accessible();
             assert(accessible instanceof Atk.Component, 'Collapsed child exposes real Atk.Component');
@@ -164,7 +164,7 @@ export async function testLifecycle(extension) {
             await settle();
             assert(assertOpen('Collapsed child ATK focus') === focused && focused._selectedIndex === groupIndex &&
                 view._selectedIndex === groupIndex, 'Collapsed child ATK focus selects and focuses its group');
-            assert(focused._enteredApplication === null && view._enteredApplication === null, 'ATK focus does not enter the group');
+            assert(focused._enteredGroup === null && view._enteredApplication === null, 'ATK focus does not enter the group');
             assert(view._targetActors[groupIndex].get_accessible().ref_state_set().contains_state(Atk.StateType.SELECTED),
                 'Collapsed group reports selected through ATK');
             for (const index of [previousIndex, childIndex]) {
@@ -199,7 +199,7 @@ export async function testLifecycle(extension) {
             assert(groupIndex >= 0, 'Chevron focus fixture has an application group');
             const group = focused._view._targetActors[groupIndex];
             if (entered) {
-                focused._enterGroup(focused._targets[groupIndex].application);
+                focused._enterGroup(focused._targets[groupIndex]);
                 await settle();
             }
             const expectedIndex = entered ? focused._selectedIndex : groupIndex;
@@ -210,11 +210,11 @@ export async function testLifecycle(extension) {
                 'Scope button focus preserves the associated navigation selection');
             assert(focused._grab !== null && Main.modalCount === modalCount + 1, 'Scope button focus retains the modal grab');
             assert(global.stage.get_key_focus() === scopeButton, 'Visible scope button retains ATK focus');
-            assert((focused._enteredApplication !== null) === entered, 'Scope button focus alone does not change scope');
+            assert((focused._enteredGroup !== null) === entered, 'Scope button focus alone does not change scope');
             key(Clutter.KEY_Return);
             await settle();
             assert(assertOpen('Confirmation after scope button focus') === focused, 'Scope button confirmation keeps the session open');
-            assert((focused._enteredApplication !== null) !== entered, 'Return changes the group scope');
+            assert((focused._enteredGroup !== null) !== entered, 'Return changes the group scope');
             assert(global.stage.get_key_focus() === focused._view._targetActors[focused._selectedIndex], 'Scope change restores target focus');
             key(Clutter.KEY_Escape);
             await settle();
@@ -570,7 +570,7 @@ export async function testLifecycle(extension) {
         await settle();
         const closingGroup = groupClosing._targets.find(candidate => candidate.kind === 'app-group' && candidate.windows.length > 1);
         assert(closingGroup !== undefined, 'Selected-closure fixture has an application group with surviving windows');
-        groupClosing._enterGroup(closingGroup.application);
+        groupClosing._enterGroup(closingGroup);
         await settle();
         const removedWindow = selectedWindow(groupClosing);
         const nextWindow = groupClosing._targets[groupClosing._view.groupOrder[1]].window;
@@ -596,7 +596,8 @@ export async function testLifecycle(extension) {
         await settle();
         assert(assertOpen('Selected entered-group window closed') === groupClosing && groupClosing._view === groupView,
             'Selected closure retains the session, view and modal grab');
-        assert(groupClosing._enteredApplication === closingGroup.application && groupView._enteredApplication === closingGroup.application,
+        assert(groupClosing._targets.includes(groupClosing._enteredGroup) &&
+            groupClosing._enteredGroup.application === closingGroup.application && groupView._enteredApplication === closingGroup.application,
             'Selected closure preserves the entered scope');
         assert(selectedWindow(groupClosing) === nextWindow && groupView._selectedIndex === groupClosing._selectedIndex,
             'Selected closure chooses the next surviving grouped window in both session and view');
@@ -616,7 +617,7 @@ export async function testLifecycle(extension) {
         await settle();
         assert(assertOpen('Application reduced to one window') === groupClosing && groupClosing._view === groupView,
             'Collapsing the group retains its session, view and modal grab');
-        assert(groupClosing._enteredApplication === null && groupView._enteredApplication === null,
+        assert(groupClosing._enteredGroup === null && groupView._enteredApplication === null,
             'Single-window application leaves the entered scope');
         assert(groupClosing._targets[groupClosing._selectedIndex].kind === 'direct-window' && selectedWindow(groupClosing) === nextWindow,
             'The remaining application window becomes the selected direct target');

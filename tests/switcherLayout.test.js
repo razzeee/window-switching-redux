@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {calculateFullLayout, calculateEnteredLayout} from '../switcherLayout.js';
+import {calculateFullLayout, calculateEnteredLayout, spatialNeighbor} from '../switcherLayout.js';
 import {buildTraversal, getTopLevelIndices} from '../windowModel.js';
 
 const area = {x: 100, y: 40, width: 1440, height: 856};
@@ -15,6 +15,40 @@ const record = (application = app, width = 800, height = 600) => ({window: {x: 0
 const mixed = () => buildTraversal([
     record(), record(), record(), record(), record(app), record(app), record(other), record(other),
 ], 4);
+
+test('arrows cross aligned monitor edges and otherwise wrap inside the local grid', () => {
+    const target = (index, centerX, centerY) => ({index, centerX, centerY});
+    const grids = new Map([
+        [0, {area: {x: 0, y: 0, width: 100, height: 100},
+            rows: [[target(0, 25, 30), target(2, 75, 30)], [target(4, 50, 80)]]}],
+        [1, {area: {x: 100, y: 20, width: 100, height: 100},
+            rows: [[target(1, 150, 40)], [target(3, 150, 90)]]}],
+        [2, {area: {x: 0, y: -100, width: 100, height: 100},
+            rows: [[target(5, 25, -40), target(6, 75, -40)]]}],
+    ]);
+    assert.equal(spatialNeighbor(grids, 0, 0, true, 1), 2);
+    assert.equal(spatialNeighbor(grids, 0, 4, true, 1), 3);
+    assert.equal(spatialNeighbor(grids, 1, 1, true, -1), 2);
+    assert.equal(spatialNeighbor(grids, 0, 2, false, -1), 6);
+    assert.equal(spatialNeighbor(grids, 2, 5, false, 1), 0);
+    assert.equal(spatialNeighbor(grids, 1, 3, true, 1), 1);
+});
+
+test('right arrow chooses the better aligned target across two stacked neighboring monitors', () => {
+    const grids = new Map([
+        [0, {area: {x: 0, y: 0, width: 100, height: 200},
+            rows: [[{index: 0, centerX: 50, centerY: 95}]]}],
+        [1, {area: {x: 100, y: 0, width: 100, height: 100},
+            rows: [[{index: 1, centerX: 150, centerY: 30}]]}],
+        [2, {area: {x: 100, y: 100, width: 100, height: 100},
+            rows: [[{index: 2, centerX: 150, centerY: 110}]]}],
+    ]);
+    assert.equal(spatialNeighbor(grids, 0, 0, true, 1), 2);
+    grids.get(0).area.height = 100;
+    assert.equal(spatialNeighbor(grids, 0, 0, true, 1), 1, 'a corner contact is not a right neighbor');
+    grids.delete(1);
+    assert.equal(spatialNeighbor(grids, 0, 0, true, 1), 0, 'without a right neighbor the row wraps');
+});
 
 function slots(members, available) {
     const columnWidth = available.width / members.length;

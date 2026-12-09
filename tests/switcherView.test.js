@@ -7,6 +7,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 import {calculateFullLayout, CHEVRON_SIZE, ICON_SIZE} from '../switcherLayout.js';
+import {getGroupIndex, sameGroup} from '../windowModel.js';
 
 const viewSource = readFileSync(new URL('../switcherView.js', import.meta.url), 'utf8');
 const sessionSource = readFileSync(new URL('../switcherSession.js', import.meta.url), 'utf8');
@@ -24,7 +25,8 @@ test('accessible focus follows selection across collapsed and entered group scop
         viewSource.match(new RegExp(`    ${name}\\([^]*?\\n    }`))[0]).join(',\n');
     const implementation = new Function('Clutter', 'Atk', 'global', `return {${methods}};`)(
         {ClickGesture: class { connect() { return 1; } }}, {StateType: {SELECTED: 'selected'}}, {stage});
-    const selectIndex = new Function(`return ({${sessionSource.match(/    _selectIndex\([^]*?\n    }/)[0]}})._selectIndex;`)();
+    const selectIndex = new Function('getGroupIndex', 'sameGroup',
+        `return ({${sessionSource.match(/    _selectIndex\([^]*?\n    }/)[0]}})._selectIndex;`)(getGroupIndex, sameGroup);
     const app = {};
     const otherApp = {};
     const targets = [{kind: 'direct-window'}, {kind: 'app-group', application: app},
@@ -67,7 +69,7 @@ test('accessible focus follows selection across collapsed and entered group scop
     const view = {...implementation, set_child_above_sibling() {}, _targets: targets, _targetActors: actors,
         _selectedIndex: -1, _enteredApplication: null, _clickActions: [], _closeCapabilityTimer: 0,
         _build() {}, _wmSettings: {connect() { return 1; }, get_string() { return ':close'; }}, _themeContext: {connect() { return 1; }}};
-    const session = {_grab: {}, _targets: targets, _selectedIndex: -1, _enteredApplication: null,
+    const session = {_grab: {}, _targets: targets, _selectedIndex: -1, _enteredGroup: null,
         _view: view, _selectIndex: selectIndex};
     view._targetFocused = index => session._selectIndex(index);
     actors.forEach((actor, index) => view._connectActivation(actor, index));
@@ -99,7 +101,8 @@ test('accessible focus follows selection across collapsed and entered group scop
     actors[1]._returnButton.grab_key_focus();
     assert.equal(focused, actors[1], 'hidden return button focus resolves to its collapsed group');
 
-    session._enteredApplication = view._enteredApplication = app;
+    session._enteredGroup = targets[1];
+    view._enteredApplication = app;
     actors.forEach((actor, index) => {
         actor.can_focus = index === 2 || index === 3;
         actor.reactive = actor.can_focus || index === 1;
@@ -176,7 +179,7 @@ test('confirmation activates only a visible, reactive, focusable chevron owned b
     const view = {
         _targets: [{kind: 'direct-window'}, {kind: 'app-group', application}],
         _targetActors: [{}, {_downChevron: down, _returnButton: up}],
-        _enterGroupRequested: app => calls.push(app),
+        _enterGroupRequested: group => calls.push(group),
         _leaveGroupRequested: () => calls.push(null),
     };
     for (const button of [down, up]) {
@@ -190,7 +193,7 @@ test('confirmation activates only a visible, reactive, focusable chevron owned b
     }
     for (focused of [null, {}, view._targetActors[1]])
         assert.equal(activate.call(view), false);
-    assert.deepEqual(calls, [application, null]);
+    assert.deepEqual(calls, [view._targets[1], null]);
 });
 
 test('group composition makes only the active scope chevron focusable and keeps its label clear', () => {

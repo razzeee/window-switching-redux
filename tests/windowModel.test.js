@@ -42,6 +42,54 @@ test('zero windows returns no targets', () => {
     assert.deepEqual(buildTraversal([], 4), []);
 });
 
+test('monitor groups share the recent limit and collapse only for a globally single-window app', () => {
+    const records = ['F1', 'T1', 'F2', 'B1', 'T2', 'F3', 'U1'].map((name, i) =>
+        ({...record(name, i < 4 ? null : 'Files'), monitor: i % 2}));
+    const targets = buildTraversal(records, 4);
+    assert.deepEqual(getTopLevelIndices(targets), [0, 1, 2, 3, 4, 7]);
+    assert.deepEqual(getGroupIndices(targets, targets[4]), [5, 6]);
+    assert.deepEqual(getGroupIndices(targets, targets[7]), [8]);
+    const first = removeWindowFromTraversal(targets, 7, windows.T2, 1);
+    assert.equal(first.targets[first.selectedIndex].monitor, 1);
+    assert.equal(first.targets[first.selectedIndex].kind, 'app-group');
+    const second = removeWindowFromTraversal(first.targets, first.selectedIndex, windows.U1, 1);
+    assert.equal(second.targets[second.selectedIndex].window, windows.F3);
+    assert.equal(second.targets[second.selectedIndex].kind, 'direct-window');
+});
+
+test('monitor groups follow their newest surviving member across successive closures', () => {
+    const records = ['A', 'B', 'C', 'D', 'L1', 'R1', 'L2', 'R2'].map((name, index) => ({
+        window: {name}, auxiliarySurfaces: [], application: index < 4 ? null : apps.Files,
+        monitor: name.startsWith('R') ? 1 : 0,
+    }));
+    const targets = buildTraversal(records, 4);
+    const first = removeWindowFromTraversal(targets, 4, records[4].window, 1);
+    assert.deepEqual(labels(first.targets), [
+        'A direct', 'B direct', 'C direct', 'D direct', 'Files group', 'R1 grouped', 'R2 grouped', 'Files group', 'L2 grouped',
+    ]);
+    assert.equal(first.selectedIndex, 7);
+    assert.equal(first.targets[5], targets[8], 'the surviving preview keeps its target when the group moves');
+    const second = removeWindowFromTraversal(first.targets, first.selectedIndex, records[5].window, 1);
+    assert.deepEqual(labels(second.targets.slice(4)), ['Files group', 'L2 grouped', 'Files group', 'R2 grouped']);
+    assert.equal(second.selectedIndex, 4);
+});
+
+for (const monitor of [undefined, 0]) {
+    test(`reordering preserves collapsed direct slots and respects monitor mode: monitor=${monitor}`, () => {
+        const records = [
+            record('F1', 'Files'), record('T1', 'Text Editor'), record('B1', 'Browser'), record('U1', 'Browser'),
+            record('F2', 'Files'), record('T2', 'Text Editor'), record('F3', 'Files'),
+        ].map(entry => ({...entry, monitor}));
+        const targets = buildTraversal(records, 0);
+        const collapsed = removeWindowFromTraversal(targets, 0, windows.T1, 1);
+        const result = removeWindowFromTraversal(collapsed.targets, collapsed.selectedIndex, windows.F1, 1);
+        const topLevel = getTopLevelIndices(result.targets).map(index => labels([result.targets[index]])[0]);
+        assert.deepEqual(topLevel, monitor === undefined
+            ? ['Files group', 'T2 direct', 'Browser group']
+            : ['Browser group', 'T2 direct', 'Files group']);
+    });
+}
+
 test('one through four windows return only direct targets', () => {
     const records = [record('F1', 'Files'), record('T1', 'Text Editor'), record('F2', 'Files'), record('B1', 'Browser')];
 
@@ -84,7 +132,7 @@ test('group navigation contains only app-local grouped windows', () => {
         record('B1', 'Browser'), record('T2', 'Text Editor'), record('F3', 'Files'),
     ], 4);
 
-    assert.deepEqual(getGroupIndices(targets, apps.Files).map(index => labels([targets[index]])[0]), [
+    assert.deepEqual(getGroupIndices(targets, {application: apps.Files}).map(index => labels([targets[index]])[0]), [
         'F3 grouped',
     ]);
 });
@@ -130,8 +178,8 @@ test('scoped removal advances within an entered group', () => {
         result.targets,
         removedIndex,
         1,
-        getGroupIndices(targets, apps.Files),
-        getGroupIndices(result.targets, apps.Files));
+        getGroupIndices(targets, {application: apps.Files}),
+        getGroupIndices(result.targets, {application: apps.Files}));
 
     assert.equal(result.targets[selectedIndex].window, windows.F3);
 });
@@ -295,7 +343,7 @@ for (const direction of [-1, 1]) {
             assert.equal(remaining.kind, 'direct-window');
             assert.equal(result.targets.some(target => target.kind === 'app-group'), false);
             assert.equal(result.targets[result.selectedIndex], remaining);
-            assert.deepEqual(getGroupIndices(result.targets, apps.Files), []);
+            assert.deepEqual(getGroupIndices(result.targets, targets[groupIndex]), []);
             const selected = getScopedRemovalSelection(targets, result.targets, groupIndex, direction,
                 getTopLevelIndices(targets), getTopLevelIndices(result.targets));
             assert.equal(result.targets[selected], remaining);

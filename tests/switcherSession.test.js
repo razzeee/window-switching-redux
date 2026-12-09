@@ -26,6 +26,7 @@ const modules = new Map([
     ['gi://St', 'export default {Widget: class {_init() {} destroy() {}}}'],
     ['resource:///org/gnome/shell/ui/main.js', 'export const activations = []; export function activateWindow(...args) {activations.push(args);}'],
     ['./switcherView.js', 'export class SwitcherView {}'],
+    ['./switcherMonitorView.js', 'export class MonitorSwitcherView {}'],
 ]);
 const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -63,23 +64,23 @@ function createSession(t, action = Meta.KeyBindingAction.NONE) {
         targets: buildTraversal(records, 4), startingWindow: records[0].window,
         direction: 1, modifierMask: 8, timestamp: 1234, onFinished: () => {},
     });
+    const group = session._targets.find(target => target.kind === 'app-group');
     const selections = [];
     const groupChanges = [];
     const finishes = [];
     Object.assign(session, {
         _selectedIndex: 0,
-        _enteredApplication: null,
         _lastDirection: 1,
         _grab: {},
         _view: {
-            get groupOrder() { return getGroupIndices(session._targets, application).toReversed(); },
+            get groupOrder() { return getGroupIndices(session._targets, group).toReversed(); },
             get navigationRows() {
-                const indices = session._enteredApplication ? this.groupOrder : getTopLevelIndices(session._targets);
+                const indices = session._enteredGroup ? this.groupOrder : getTopLevelIndices(session._targets);
                 return [indices.map((index, centerX) => ({index, centerX}))];
             },
             activateFocusedScopeButton: () => false,
             setSelection: index => selections.push(index),
-            enterGroup: app => groupChanges.push(app),
+            enterGroup: target => groupChanges.push(target),
             leaveGroup: () => groupChanges.push(null),
         },
         _finish: (...args) => finishes.push(args),
@@ -98,7 +99,7 @@ function createSession(t, action = Meta.KeyBindingAction.NONE) {
             return action;
         },
     };
-    return {session, application, selections, groupChanges, finishes, lookups, pointer};
+    return {session, group, selections, groupChanges, finishes, lookups, pointer};
 }
 
 function motion(session, index, coords = [30, 40], flags = 0, emulated = false) {
@@ -130,7 +131,7 @@ for (const [action, direction, state] of [
     for (const entered of [false, true]) {
         for (const key of keys.filter(key => key !== 'x')) {
             test(`switch action ${direction} wins over ${key}, entered group ${entered}`, t => {
-                const {session, application, selections, groupChanges, finishes, lookups} = createSession(t, action);
+                const {session, group, selections, groupChanges, finishes, lookups} = createSession(t, action);
                 session._view.activateFocusedScopeButton = () => assert.fail('binding must win over focused chevron');
                 session._selectedIndex = session._targets.findIndex(target => target.kind === 'app-group');
                 if (entered)
@@ -155,7 +156,7 @@ for (const [action, direction, state] of [
 
                 assert.equal(session._selectedIndex, expectedIndex);
                 assert.equal(session._lastDirection, step);
-                assert.equal(session._enteredApplication, entered ? application : null);
+                assert.equal(session._enteredGroup, entered ? group : null);
                 assert.deepEqual(selections, [expectedIndex]);
                 assert.deepEqual(groupChanges, []);
                 assert.deepEqual(finishes, []);
@@ -191,23 +192,23 @@ for (const key of ['Return', 'KP_Enter', 'ISO_Enter', 'space']) {
     });
     for (const entered of [false, true]) {
         test(`held ${key} does not commit after ${entered ? 'leaving' : 'entering'} a group`, t => {
-            const {session, application, finishes, groupChanges} = createSession(t);
+            const {session, group, finishes, groupChanges} = createSession(t);
             session._modifierMask = 0;
             if (entered)
-                session._enterGroup(application);
+                session._enterGroup(group);
             groupChanges.length = 0;
             session._view.activateFocusedScopeButton = () => {
                 if (entered)
                     session._leaveGroup();
                 else
-                    session._enterGroup(application);
+                    session._enterGroup(group);
                 // Scope changes restore target focus, so later confirmation would commit.
                 session._view.activateFocusedScopeButton = () => false;
                 return true;
             };
             press(session, key);
-            assert.equal(session._enteredApplication, entered ? null : application);
-            assert.deepEqual(groupChanges, [entered ? null : application]);
+            assert.equal(session._enteredGroup, entered ? null : group);
+            assert.deepEqual(groupChanges, [entered ? null : group]);
             const selected = session._selectedIndex;
             for (const flags of [Clutter.EventFlags.FLAG_REPEATED, Clutter.EventFlags.FLAG_REPEATED | Clutter.EventFlags.FLAG_SYNTHETIC])
                 press(session, key, 0, flags);
@@ -215,7 +216,7 @@ for (const key of ['Return', 'KP_Enter', 'ISO_Enter', 'space']) {
             assert.equal(session._selectedIndex, selected);
             press(session, key);
             if (entered)
-                assert.equal(session._enteredApplication, application, 'the selected group opens again');
+                assert.equal(session._enteredGroup, group, 'the selected group opens again');
             else
                 assert.deepEqual(finishes, [[true, false, 1234]], 'a second physical press still confirms');
         });
@@ -223,30 +224,30 @@ for (const key of ['Return', 'KP_Enter', 'ISO_Enter', 'space']) {
 }
 
 test('Enter opens at the visual start; Tab follows visual order and Escape leaves', t => {
-    const {session, application, finishes, groupChanges} = createSession(t);
-    const groupIndex = session._targets.findIndex(target => target.kind === 'app-group');
+    const {session, group, finishes, groupChanges} = createSession(t);
+    const groupIndex = session._targets.indexOf(group);
     const indices = session._view.groupOrder;
     session._selectedIndex = groupIndex;
 
     press(session, 'Down');
-    assert.equal(session._enteredApplication, null);
+    assert.equal(session._enteredGroup, null);
     press(session, 'Return');
-    assert.equal(session._enteredApplication, application);
+    assert.equal(session._enteredGroup, group);
     assert.equal(session._selectedIndex, indices[0]);
     press(session, 'Tab', 1);
     assert.equal(session._selectedIndex, indices.at(-1));
     press(session, 'Tab');
     assert.equal(session._selectedIndex, indices[0]);
     press(session, 'Up');
-    assert.equal(session._enteredApplication, application);
+    assert.equal(session._enteredGroup, group);
     press(session, 'Escape');
-    assert.equal(session._enteredApplication, null);
+    assert.equal(session._enteredGroup, null);
     assert.equal(session._selectedIndex, groupIndex);
     press(session, 'Right');
     assert.equal(session._selectedIndex, 0);
     press(session, 'Left');
     assert.equal(session._selectedIndex, groupIndex);
-    assert.deepEqual(groupChanges, [application, null]);
+    assert.deepEqual(groupChanges, [group, null]);
     assert.deepEqual(finishes, []);
 });
 
@@ -323,10 +324,10 @@ for (const [name, type] of Object.entries(Clutter.EventType)) {
 for (const entered of [false, true]) {
     for (const direction of [1, -1]) {
         test(`keyboard wraps from hovered selection: entered ${entered}, direction ${direction}`, t => {
-            const {session, application, selections, groupChanges} = createSession(t,
+            const {session, group, selections, groupChanges} = createSession(t,
                 direction === 1 ? Meta.KeyBindingAction.SWITCH_APPLICATIONS : Meta.KeyBindingAction.SWITCH_APPLICATIONS_BACKWARD);
             if (entered)
-                session._enterGroup(application);
+                session._enterGroup(group);
             const scope = entered ? session._view.groupOrder : getTopLevelIndices(session._targets);
             const hovered = direction === 1 ? scope.at(-1) : scope[0];
             session._selectedIndex = direction === 1 ? scope[0] : scope.at(-1);
@@ -338,7 +339,7 @@ for (const entered of [false, true]) {
 
             const expected = direction === 1 ? scope[0] : scope.at(-1);
             assert.equal(session._selectedIndex, expected);
-            assert.equal(session._enteredApplication, entered ? application : null);
+            assert.equal(session._enteredGroup, entered ? group : null);
             assert.deepEqual(selections, [hovered, expected]);
             assert.deepEqual(groupChanges, []);
         });
@@ -347,10 +348,10 @@ for (const entered of [false, true]) {
 
 for (const activate of [false, true]) {
     test(`collapsed child targets its group, activate ${activate}`, t => {
-        const {session, application, selections, groupChanges, finishes} = createSession(t);
-        const group = session._targets.findIndex(target => target.kind === 'app-group');
-        for (const index of getGroupIndices(session._targets, application)) {
-            session._enteredApplication = null;
+        const {session, group, selections, groupChanges, finishes} = createSession(t);
+        const groupIndex = session._targets.indexOf(group);
+        for (const index of getGroupIndices(session._targets, group)) {
+            session._enteredGroup = null;
             groupChanges.length = 0;
             session._selectedIndex = 0;
             selections.length = 0;
@@ -359,10 +360,10 @@ for (const activate of [false, true]) {
                 session._confirmIndex(index, 4321);
             else
                 motion(session, index, [30 + index, 40]);
-            assert.equal(session._selectedIndex, activate ? session._view.groupOrder[0] : group);
-            assert.equal(session._enteredApplication, activate ? application : null);
-            assert.deepEqual(selections, activate ? [group, session._selectedIndex] : [group]);
-            assert.deepEqual(groupChanges, activate ? [application] : []);
+            assert.equal(session._selectedIndex, activate ? session._view.groupOrder[0] : groupIndex);
+            assert.equal(session._enteredGroup, activate ? group : null);
+            assert.deepEqual(selections, activate ? [groupIndex, session._selectedIndex] : [groupIndex]);
+            assert.deepEqual(groupChanges, activate ? [group] : []);
             assert.deepEqual(finishes, []);
         }
     });
@@ -390,18 +391,18 @@ for (const [label, coords, flags, emulated] of [
 
 for (const operation of ['advance', 'enter', 'leave']) {
     test(`${operation} refreshes baseline when the pointer has moved elsewhere`, t => {
-        const {session, application, pointer, selections} = createSession(t);
+        const {session, group, pointer, selections} = createSession(t);
         if (operation === 'leave')
-            session._enterGroup(application);
+            session._enterGroup(group);
         pointer.splice(0, 2, 80, 90);
         if (operation === 'advance')
             press(session, 'Right');
         else if (operation === 'enter')
-            session._enterGroup(application);
+            session._enterGroup(group);
         else
             press(session, 'Escape');
         const selected = session._selectedIndex;
-        const scope = session._enteredApplication ? session._view.groupOrder : getTopLevelIndices(session._targets);
+        const scope = session._enteredGroup ? session._view.groupOrder : getTopLevelIndices(session._targets);
         const other = scope.find(index => index !== selected);
         selections.length = 0;
         assert.deepEqual(session._pointerPosition, [80, 90]);
@@ -438,17 +439,17 @@ test('background motion retains selection but updates the baseline', t => {
 
 for (const activate of [false, true]) {
     test(`entered scope ignores headers, direct windows and other groups, activate ${activate}`, t => {
-        const {session, application, selections, finishes} = createSession(t);
+        const {session, group, selections, finishes} = createSession(t);
         const other = {name: 'Other'};
         session._targets = [...session._targets,
             {kind: 'app-group', application: other, windows: []},
             {kind: 'grouped-window', application: other, window: {}},
         ];
-        session._enterGroup(application);
+        session._enterGroup(group);
         const selected = session._selectedIndex;
         selections.length = 0;
         const hidden = session._targets.flatMap((target, index) =>
-            target.kind === 'grouped-window' && target.application === application ? [] : [index]);
+            target.kind === 'grouped-window' && target.application === group.application ? [] : [index]);
         for (const index of [-2, ...hidden, session._targets.length]) {
             if (activate)
                 session._confirmIndex(index, 4321);
@@ -464,10 +465,10 @@ for (const activate of [false, true]) {
 for (const entered of [false, true]) {
     for (const trigger of ['Return', 'release', 'click']) {
         test(`${trigger} activates hovered ${entered ? 'group child' : 'collapsed group'} and clears pointer state`, t => {
-            const {session, application, pointer, selections} = createSession(t);
+            const {session, group, pointer, selections} = createSession(t);
             if (entered)
-                session._enterGroup(application);
-            const child = getGroupIndices(session._targets, application).at(-1);
+                session._enterGroup(group);
+            const child = getGroupIndices(session._targets, group).at(-1);
             motion(session, child);
             const selected = session._selectedIndex;
             const target = session._targets[selected];
@@ -494,7 +495,7 @@ for (const entered of [false, true]) {
             }
 
             if (!entered && trigger !== 'release') {
-                assert.equal(session._enteredApplication, application);
+                assert.equal(session._enteredGroup, group);
                 assert.deepEqual(activations, []);
                 return;
             }

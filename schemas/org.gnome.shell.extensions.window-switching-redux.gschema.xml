@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generated with AI for personal use.
+     Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript
+     and can maintain this code. -->
+<schemalist>
+  <schema id="org.gnome.shell.extensions.window-switching-redux" path="/org/gnome/shell/extensions/window-switching-redux/">
+    <key name="separate-overlays-by-monitor" type="b">
+      <default>false</default>
+      <summary>Separate overlays by monitor</summary>
+    </key>
+  </schema>
+</schemalist>

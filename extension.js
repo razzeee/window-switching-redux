@@ -8,7 +8,7 @@ import {SwitcherController} from './switcherController.js';
 
 export default class WindowSwitchingReduxExtension extends Extension {
     enable() {
-        this._controller = new SwitcherController();
+        this._controller = new SwitcherController(this.getSettings());
     }
 
     disable() {

@@ -16,7 +16,11 @@ result and relevant journal excerpt for every failure.
 | `F1,T1,F2,B1,T2,F3` | Traversal matches the design sequence | Not run |
 | Forward/reverse invocation and wrap | Reverse is the exact circular inverse | Not run |
 | Current-workspace-only on/off | Candidate scope follows stock app setting | Not run |
-| Two monitors, including staggered/portrait layouts | Full composition and entered groups stay on the pointer's monitor captured at invocation; other desktops are not dimmed | Not run |
+| Two monitors with separate overlays off, including staggered or portrait layouts | The grid stays on the pointer's monitor at invocation. Other desktops stay clear. | Not run on hardware |
+| Two monitors with separate overlays on | Each monitor shows its own windows. Tab follows the global order. Arrows cross between grids. | Passed with two virtual monitors on GNOME Shell 51.1 |
+| Enter a group, then click the other monitor's dimmed background | Both grids return and the original group is selected. | Passed with two virtual monitors on GNOME Shell 51.1 |
+| Close the last window on one monitor | That overlay disappears. Switching continues on the other monitor. | Passed with two virtual monitors on GNOME Shell 51.1 |
+| Two mirrored displays with separate overlays on | Both displays show the same grid and selection. | Not run on hardware |
 | Pointer on a different monitor than the focused window | Pointer's monitor wins, including after activating a window on another workspace/display; moving the pointer does not move the open switcher | Not run |
 | No focused window | Switcher uses the pointer's monitor | Not run |
 | Monitor disconnect, rotation, or resolution change while open/exiting | Presentation disappears synchronously without activation or stale modal capture | Not run |
