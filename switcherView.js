@@ -166,6 +166,7 @@ class SwitcherView extends St.Widget {
         this._titleLaterId = 0;
         this._geometryLaterId = 0;
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
+        this._chevronIcon = null;
         this._themeScale = this._themeContext.scale_factor;
         this._wmSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'});
         this._buttonLayoutSignal = 0;
@@ -469,14 +470,14 @@ class SwitcherView extends St.Widget {
         }, animate);
     }
 
-    _createChevron(iconName, accessibleName, callback) {
+    _createChevron(accessibleName, callback) {
         const button = new St.Button({
             style_class: 'switcher-group-chevron',
             can_focus: false,
             track_hover: false,
             button_mask: St.ButtonMask.PRIMARY,
             accessible_name: accessibleName,
-            child: new St.Icon({icon_name: iconName, icon_size: CHEVRON_SIZE}),
+            child: new St.Icon({gicon: this._chevronIcon, icon_size: CHEVRON_SIZE}),
         });
         button.set_size((CHEVRON_SIZE + 16) * this._themeScale, (CHEVRON_SIZE + 8) * this._themeScale);
         button.connect('clicked', callback);
@@ -502,21 +503,31 @@ class SwitcherView extends St.Widget {
         actor._groupOutline = outline;
         actor.add_accessible_state(Atk.StateType.EXPANDABLE);
 
-        const iconBin = new St.Bin({
+        const iconBin = new St.Widget({
             style_class: 'switcher-app-icon',
-            reactive: false,
-            track_hover: false,
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.CENTER,
+            layout_manager: new Clutter.BinLayout(),
         });
-        iconBin.set_child(this._createIcon(target.application, APP_ICON_CONTENT_SIZE));
+        iconBin.add_child(this._createIcon(target.application, APP_ICON_CONTENT_SIZE));
+        if (target.windows.length > 1) {
+            iconBin.add_child(new St.Label({
+                style_class: 'switcher-group-count',
+                text: `${target.windows.length}`,
+                x_align: Clutter.ActorAlign.END,
+                y_align: Clutter.ActorAlign.END,
+                x_expand: true,
+                y_expand: true,
+            }));
+        }
         iconBin.set_size(ICON_SIZE * this._themeScale, ICON_SIZE * this._themeScale);
         actor.add_child(iconBin);
         actor._iconBin = iconBin;
 
+        if (this._chevronIcon === null) {
+            const extensionDir = Gio.File.new_for_uri(import.meta.url).get_parent();
+            this._chevronIcon = new Gio.FileIcon({file: extensionDir.get_child('arrow-wide-symbolic.svg')});
+        }
         const downChevron = this._createChevron(
-            'go-down-symbolic',
-            `Show ${targetName(target)} windows`,
+            `Show ${target.windows.length} ${targetName(target)} windows`,
             () => this._enterGroupRequested(target));
         actor.add_child(downChevron);
         actor._downChevron = downChevron;
@@ -554,7 +565,7 @@ class SwitcherView extends St.Widget {
         const spacingScale = this._themeScale * chromeScale;
         const iconX = geometry.iconX;
         const chevronX = iconX + (geometry.iconSize - (CHEVRON_SIZE + 16) * spacingScale) / 2;
-        const downChevronY = geometry.iconY + geometry.iconSize + 8 * spacingScale;
+        const downChevronY = geometry.iconY + geometry.iconSize;
         const showDown = !isEntered && memberCount > 1;
         for (const [button, visible] of [[actor._downChevron, showDown], [actor._returnButton, isEntered]]) {
             button.reactive = visible && (!entered || isEntered);
@@ -600,7 +611,7 @@ class SwitcherView extends St.Widget {
         actor._iconBin.visible = !isEntered;
         this._positionLabel(
             actor._selectionLabel,
-            {width: geometry.width, y: downChevronY + (showDown ? CHEVRON_SIZE + 16 : 8) * spacingScale, chromeScale, parentY: geometry.y, previewY: geometry.previewY}, animate);
+            {width: geometry.width, y: downChevronY + (16 + (showDown ? CHEVRON_SIZE : 0)) * spacingScale, chromeScale, parentY: geometry.y, previewY: geometry.previewY}, animate);
     }
 
     _createClones(record, index, geometry, targetActor, initialPositions) {
@@ -1361,6 +1372,7 @@ class SwitcherView extends St.Widget {
         this._presentation.destroy();
         this._presentation = null;
         this._clearActors();
+        this._chevronIcon = null;
         this._targets = Object.freeze([]);
         this._targetActors = [];
         this._chromeActors = [];

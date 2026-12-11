@@ -266,7 +266,7 @@ test('HiDPI icon factories keep logical icon sizes and scale only explicit chevr
     }
     const implementation = new Function('St', 'CHEVRON_SIZE', `return {${methods}};`)(
         {Icon, Button, ButtonMask: {ONE: 1}}, CHEVRON_SIZE);
-    const view = {...implementation, set_child_above_sibling() {}, _themeScale: 2};
+    const view = {...implementation, _chevronIcon: {}, _themeScale: 2};
     const app = {create_icon_texture: size => new Icon({icon_size: size})};
     for (const [application, size] of [[app, 110], [null, 48]]) {
         const icon = view._createIcon(application, size);
@@ -274,7 +274,8 @@ test('HiDPI icon factories keep logical icon sizes and scale only explicit chevr
         assert.equal(icon.styleClass, 'icon-dropshadow');
     }
     const callback = () => {};
-    const chevron = view._createChevron('go-down-symbolic', 'Enter group', callback);
+    const chevron = view._createChevron('Enter group', callback);
+    assert.equal(chevron.child.gicon, view._chevronIcon);
     assert.equal(chevron.child.icon_size, 24);
     assert.equal(chevron.width, 80);
     assert.equal(chevron.height, 64);

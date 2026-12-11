@@ -46,6 +46,18 @@
   background-color: transparent;
 }
 
+.switcher-group-count {
+  min-width: 16px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  color: white;
+  background-color: #55545a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  font-size: 15px;
+  font-weight: bold;
+  text-align: center;
+}
+
 .switcher-window-app-icon {
   background-color: transparent;
 }
