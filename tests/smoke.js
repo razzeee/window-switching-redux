@@ -866,6 +866,16 @@ export async function run() {
         const front = view._fullLayout.geometries.get(childIndex);
         const [iconX, iconY] = groupActor._iconBin.get_transformed_position();
         const [iconWidth, iconHeight] = groupActor._iconBin.get_transformed_size();
+        const badge = groupActor._iconBin.get_last_child();
+        assert(badge.text === String(targets[groupIndex].windows.length), 'Badge counts only windows inside the group');
+        const [badgeX, badgeY] = badge.get_transformed_position();
+        const [badgeWidth, badgeHeight] = badge.get_transformed_size();
+        if (badge.get_text_direction() === Clutter.TextDirection.RTL)
+            assertNear(badgeX, iconX, 'Badge aligns with the left edge of the app icon in RTL');
+        else
+            assertNear(badgeX + badgeWidth, iconX + iconWidth, 'Badge aligns with the right edge of the app icon in LTR');
+        assertNear(badgeY + badgeHeight, iconY + iconHeight, 'Badge aligns with the bottom edge of the app icon');
+        assertNear(groupActor._downChevron.get_transformed_position()[1], iconY + iconHeight, 'Arrow button starts at the bottom of the icon');
         assertNear(iconX + iconWidth / 2, front.x + front.width / 2, 'Group icon centers on the front preview');
         assertNear(iconY + iconHeight / 2, front.y + front.height, 'Group icon straddles the bottom edge of the front preview');
         const outset = (4 + 3) * view._themeScale;

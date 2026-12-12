@@ -56,7 +56,7 @@ result and relevant journal excerpt for every failure.
 | Hover/click a collapsed grouped preview | Hover selects the stack; click opens it at the top-left member | Not run |
 | Hover an individual preview in an entered group | That window becomes the shared selection; keyboard continues from it | Not run |
 | Collapsed group with one grouped window | No down-chevron appears; the selected group label sits below the app icon without a gap for the arrow | Not run |
-| Collapsed group with two or more grouped windows | A clickable down-chevron appears below the app icon; the selected group label sits below the chevron | Not run |
+| Collapsed group with multiple windows | The icon shows the group count. A clickable down-chevron sits below the icon. Selecting the group shows the app name below the chevron. | Not run |
 | Multi-window group icon | The app icon and chevron are centered beneath the complete preview cluster | Not run |
 | Enter group by key/chevron | Group windows form centered overview-style rows; surrounding targets dim in place | Not run |
 | Accessible selection and scope | Selected target has key focus; background targets remain visible but inactive and unfocusable | Not run |

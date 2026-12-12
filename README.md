@@ -38,7 +38,8 @@ move to a neighboring monitor.
 
 ## Find a window
 
-Press **Enter** on a stack to pick a window by sight. If you already want the
+The badge on a stack’s app icon counts only the windows in that stack.
+Press **Enter** on the stack to pick a window by sight. If you already want the
 most recently used window in that stack, just release the switching modifier.
 
 ![Expanded Image Viewer stack with four wallpaper previews and Fold selected](docs/screenshots/image-viewer-stack.png)
