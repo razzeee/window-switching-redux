@@ -12,7 +12,7 @@ monitor it occupied when the switching session began. Mirrored displays share on
 An individual open application surface that can receive focus.
 
 **Recent window**:
-One of the four highest-ranked candidate windows in the most-recently-used order
+One of the three highest-ranked candidate windows in the most-recently-used order
 across all monitors.
 _Avoid_: Exposed window, ungrouped window
 
@@ -23,8 +23,8 @@ of any application group.
 _Avoid_: Window item, thumbnail
 
 **App group target**:
-A switcher target representing the windows outside the recent four belonging to
-one eligible application. Selecting it emphasizes the group as a whole;
+A switcher target representing one eligible application's older windows.
+Selecting it emphasizes the group as a whole;
 activating it focuses the group's newest surviving window. In a monitor overlay,
 the target represents only that application's grouped windows on that monitor.
 _Avoid_: Older-window group, app icon
@@ -36,7 +36,7 @@ _Avoid_: Child item, nested window
 
 **Eligible application**:
 An application with multiple candidate windows and at least one window outside
-the four recent windows. Its app group target contains only those older windows.
+the three recent windows. Its app group target contains only those older windows.
 The switcher counts windows across all monitors. A group can contain one window
 if the application's other windows are recent or belong to another monitor overlay.
 
@@ -76,7 +76,7 @@ The inactive top-level targets that remain in place behind an entered group. The
 but cannot receive selection or activation until the group is left.
 
 **Traversal sequence**:
-The circular order within a navigation scope. At invocation, the four recent
+The circular order within a navigation scope. At invocation, the three recent
 windows come first, then older individual windows, then app groups ordered by
 their newest member. The default shared grid keeps surviving groups in place
 when a window closes. With separate monitor overlays, the newest surviving

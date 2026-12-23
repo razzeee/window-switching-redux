@@ -220,10 +220,19 @@ test('null focus, workspace setting, and binding event values are preserved', t 
     assert.deepEqual(tabCalls, [[3, workspace]]);
 });
 
+test('only the three most recent windows stay outside their app stack', t => {
+    const application = {name: 'Files'};
+    const windows = [50, 40, 30, 20, 10].map(userTime => window(`Files ${userTime}`, null, {application, userTime}));
+    const {invoke} = setup(t, windows);
+    const {targets} = invoke(windows[0]).options;
+    assert.deepEqual(targets.filter(target => target.kind === 'direct-window').map(target => target.window), windows.slice(0, 3));
+    assert.deepEqual(targets.find(target => target.kind === 'app-group').windows.map(record => record.window), windows.slice(3));
+});
+
 test('workspace attention candidates stay included without taking recent slots or leading their app group', t => {
     const application = {name: 'app'};
     const urgent = window('old urgent elsewhere', null, {application, userTime: 1});
-    const recent = [50, 40, 30, 20].map(userTime => window(`recent ${userTime}`, null, {userTime}));
+    const recent = [40, 30, 20].map(userTime => window(`recent ${userTime}`, null, {userTime}));
     const newestInGroup = window('newest in app', null, {application, userTime: 10});
     // Mutter prepends off-workspace demands-attention windows to the scoped list.
     const {controller, invoke, workspace, tabCalls} = setup(t, [urgent, ...recent, newestInGroup]);
@@ -257,7 +266,7 @@ for (const currentWorkspaceOnly of [false, true]) {
                 application, userTime: (currentTime - 30 * 24 * 60 * 60 * 1000) >>> 0,
             });
             const newestInGroup = window('newest in app', null, {application, userTime: (currentTime - 500) >>> 0});
-            const recent = [0, 100, 200, 300].map(age => window(`recent ${age}`, null, {userTime: (currentTime - age) >>> 0}));
+            const recent = [0, 100, 200].map(age => window(`recent ${age}`, null, {userTime: (currentTime - age) >>> 0}));
             const {controller, invoke, getCurrentTime} = setup(t, [urgent, ...recent, newestInGroup], currentTime);
             controller._settings.currentWorkspaceOnly = currentWorkspaceOnly;
             const session = invoke(recent[0]);
@@ -273,7 +282,7 @@ for (const currentWorkspaceOnly of [false, true]) {
         const application = {name: 'app'};
         const older = window('before rollover', null, {application, userTime: 0xffffff00});
         const newestInGroup = window('after rollover', null, {application, userTime: 100});
-        const recent = [500, 400, 300, 200].map(userTime => window(`recent ${userTime}`, null, {userTime}));
+        const recent = [400, 300, 200].map(userTime => window(`recent ${userTime}`, null, {userTime}));
         const {controller, invoke} = setup(t, [older, ...recent, newestInGroup]);
         controller._settings.currentWorkspaceOnly = currentWorkspaceOnly;
         const session = invoke(recent[0]);

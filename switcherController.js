@@ -91,7 +91,7 @@ export class SwitcherController {
                 [...record.auxiliarySurfaces]);
         }
 
-        return buildTraversal([...recordsByWindow.values()], 4);
+        return buildTraversal([...recordsByWindow.values()], 3);
     }
 
     _onBinding(display, _window, event, binding) {

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {calculateFullLayout, calculateEnteredLayout, spatialNeighbor} from '../switcherLayout.js';
+import {calculateFullLayout, calculateEnteredLayout, ICON_SIZE, spatialNeighbor} from '../switcherLayout.js';
 import {buildTraversal, getTopLevelIndices} from '../windowModel.js';
 
 const area = {x: 100, y: 40, width: 1440, height: 856};
@@ -94,7 +94,7 @@ test('top-level layout passes each window or front stack member to Shell and hon
     const overviewSlots = (members, available, workArea, clearance) => {
         assert.deepEqual(members.map(member => member.index), indices);
         assert.equal(workArea, area);
-        assert.equal(clearance, 80);
+        assert.equal(clearance, ICON_SIZE / 2 + 48);
         for (const member of members) {
             const target = targets[member.index];
             const front = target.kind === 'app-group' ? target.windows[0] : target;
@@ -130,7 +130,7 @@ test('stack footprint is independent of its window count and every member preser
             assert.ok(Math.abs(preview.rotation) <= 4);
         }
         assert.equal(full.geometries.get(1).rotation, 0);
-        assert.equal(group.iconSize, 64);
+        assert.equal(group.iconSize, ICON_SIZE);
     }
 });
 
@@ -139,7 +139,7 @@ test('entered layout gives overview slots only to members and preserves their ta
     const slots = (members, available, workArea, clearance) => {
         assert.equal(members.length, 2);
         assert.equal(workArea, area);
-        assert.equal(clearance, 40);
+        assert.equal(clearance, ICON_SIZE / 2 + 8);
         contained(available, area);
         return members.reverse().map((member, i) => [available.x + i * 220, available.y, 40, 150, member]);
     };
@@ -163,7 +163,7 @@ for (const scale of [1, 2]) {
             for (const [index, geometry] of full.geometries) {
                 contained(geometry, workArea);
                 assert.ok(Math.abs(geometry.width / geometry.height - targets[index].window.width / 600) < 1e-6);
-                assert.equal(geometry.iconSize, 64 * scale);
+                assert.equal(geometry.iconSize, ICON_SIZE * scale);
             }
         });
     }

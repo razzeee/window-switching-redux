@@ -780,7 +780,7 @@ for (const entered of [false, true]) {
         theme.emit('changed');
         flush();
         assert.deepEqual(view._fullLayout, oldLayout, 'returning to scale 1 restores the original layout');
-        assert.equal(view._targetActors[0]._windowIcon.width, 64);
+        assert.equal(view._targetActors[0]._windowIcon.width, layout.ICON_SIZE);
         assert.equal(actor._selectionLabel.height, 20);
         view.destroy();
         assert.equal(theme.signals.size, 0);
@@ -791,15 +791,15 @@ test('HiDPI icon backing sizes and chrome positions apply theme scale exactly on
     const {view} = fixture({entered: true, themeScale: 2});
     const direct = view._targetActors[0]._windowIcon;
     const directGeometry = view._fullLayout.geometries.get(0);
-    assert.equal(direct.width, 128);
-    near(direct.width * direct.scale_x, 128);
+    assert.equal(direct.width, layout.ICON_SIZE * 2);
+    near(direct.width * direct.scale_x, layout.ICON_SIZE * 2);
     near(direct.x + direct.width * direct.scale_x / 2, directGeometry.width / 2);
     const group = view._targetActors[1];
     assert.equal(group._iconBin.visible, false);
     const member = view._targetActors[2];
     assert.equal(member._windowIcon.visible, true);
-    assert.equal(member._windowIcon.width, 128);
-    near(member._selectionLabel.y, member.height + 64 + 16);
+    assert.equal(member._windowIcon.width, layout.ICON_SIZE * 2);
+    near(member._selectionLabel.y, member.height + layout.ICON_SIZE + 16);
     view._enteredApplication = null;
     view._applyComposition(false);
     const geometry = view._fullLayout.geometries.get(1);
@@ -820,7 +820,7 @@ test('unavailable preview icons convert fitted stage dimensions back to logical 
     const geometry = view._fullLayout.geometries.get(0);
     view._createUnavailableTarget({...view._targets[0], application: null}, 0, geometry, view._targetActors[0]);
     const placeholder = view._cloneEntries.at(-1).clone;
-    const expectedSize = () => Math.max(1, Math.floor(Math.min(64, placeholder.width / theme.scale_factor, placeholder.height / theme.scale_factor)));
+    const expectedSize = () => Math.max(1, Math.floor(Math.min(layout.ICON_SIZE, placeholder.width / theme.scale_factor, placeholder.height / theme.scale_factor)));
     assert.equal(placeholder.child.icon_size, expectedSize());
     const original = placeholder.child.icon_size;
     theme.scale_factor = 1;

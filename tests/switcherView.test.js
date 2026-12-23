@@ -158,7 +158,7 @@ test('four narrow direct windows keep equal-sized centered icons without overlap
         position.call({_themeScale: 1, _setActorProperties: (icon, properties) => Object.assign(icon, properties)}, actor, geometry, false);
         const icon = actor._windowIcon;
         const width = ICON_SIZE * icon.scale_x;
-        assert.equal(width, 64);
+        assert.equal(width, ICON_SIZE);
         assert.equal(icon.x + width / 2, geometry.width / 2);
         return {x: geometry.x + icon.x, right: geometry.x + icon.x + width};
     });

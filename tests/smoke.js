@@ -319,10 +319,10 @@ async function testLiveTheme(view, groupIndex, childIndex) {
         assert(view._cloneEntries.every((entry, index) => entry.clone === clones[index]), 'Theme refresh preserves live clones');
         const direct = view._targetActors[directIndex]._windowIcon;
         const group = view._targetActors[groupIndex];
-        assertNear(direct.width, 128, 'Direct icon backing scales to 200%');
-        assertNear(group._iconBin.width, 128, 'Group icon backing scales to 200%');
+        assertNear(direct.width, 160, 'Direct icon backing scales to 200%');
+        assertNear(group._iconBin.width, 160, 'Group icon backing scales to 200%');
         assertNear(group._downChevron.width, 80, 'Chevron backing scales to 200%');
-        assertNear(direct.child.icon_size, 64, 'St.Icon keeps its logical size');
+        assertNear(direct.child.icon_size, 80, 'St.Icon keeps its logical size');
 
         for (const entered of [false, true]) {
             if (entered)
@@ -821,7 +821,6 @@ export async function run() {
     try {
         Main.overview.hide();
         await Scripting.waitLeisure();
-        // A group is eligible only beyond the four recent direct-window slots.
         // Scripting's convenience wrappers log and swallow D-Bus failures instead of rejecting.
         for (let i = 0; i < 10; i++)
             await helper.CreateWindowAsync(640 + i * 20, 480, false, false, false, false);
