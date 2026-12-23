@@ -25,7 +25,7 @@ result and relevant journal excerpt for every failure.
 | No focused window | Switcher uses the pointer's monitor | Not run |
 | Monitor disconnect, rotation, or resolution change while open/exiting | Presentation disappears synchronously without activation or stale modal capture | Not run |
 | Panel/dock reserved-space change without a monitor change while open or during commit/cancel exit | Presentation disappears synchronously with no additional activation or stale grab; reopening uses the new work area | Not run |
-| Small logical work area, including 448px height | Previews retain positive dimensions; top-level icons remain 64 logical pixels; entered-group icons fit narrow previews | Not run |
+| Small logical work area, including 448px height | Previews retain positive dimensions; top-level icons remain 80 logical pixels; entered-group icons fit narrow previews | Not run |
 | Cross-workspace activation | Selected window's workspace activates | Not run |
 | Minimized/sticky/unassociated windows | Each remains reachable | Not run |
 | Unassociated window older than the four recent windows | Appears as an additional direct target, before app groups | Not run |

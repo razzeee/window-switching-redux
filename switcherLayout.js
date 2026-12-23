@@ -2,7 +2,7 @@
 // Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript
 // and can maintain this code.
 
-export const ICON_SIZE = 64;
+export const ICON_SIZE = 80;
 export const CHEVRON_SIZE = 24;
 const MARGIN = 48;
 
