@@ -7,11 +7,12 @@ result and relevant journal excerpt for every failure.
 |---|---|---|
 | 1 window | One direct target; forward selects it | Not run |
 | 2 windows | One tap selects the previous window | Not run |
-| 4 windows | Direct targets only | Not run |
-| 5 windows | Eligible app groups appear | Not run |
+| 3 windows from one app | All three windows appear separately | Not run |
+| 4 windows from one app | The fourth window forms a group with one member | Not run |
+| 5 windows from one app | The two older windows share an expandable group | Not run |
 | 12 windows | Every frozen target fits | Not run |
 | 30 windows | Every target fits; keyboard remains usable | Not run |
-| Several windows from one app | One group contains only windows outside the recent four | Not run |
+| Several windows from one app | One group contains only windows older than the three most recent | Not run |
 | One window from many apps | Every window is a direct target, in most-recently-used order | Not run |
 | `F1,T1,F2,B1,T2,F3` | Traversal matches the design sequence | Not run |
 | Forward/reverse invocation and wrap | Reverse is the exact circular inverse | Not run |
@@ -28,7 +29,7 @@ result and relevant journal excerpt for every failure.
 | Small logical work area, including 448px height | Previews retain positive dimensions; top-level icons remain 80 logical pixels; entered-group icons fit narrow previews | Not run |
 | Cross-workspace activation | Selected window's workspace activates | Not run |
 | Minimized/sticky/unassociated windows | Each remains reachable | Not run |
-| Unassociated window older than the four recent windows | Appears as an additional direct target, before app groups | Not run |
+| Unassociated window older than the three recent windows | Appears as an additional direct target, before app groups | Not run |
 | Attached dialog | Parent is one target; dialog travels in preview | Not run |
 | Nested attached dialogs | One root target; all attached surfaces stack correctly; forward invocation skips the current root | Not run |
 | Close direct target | Its single representation disappears; no group member is promoted | Not run |

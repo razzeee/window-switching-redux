@@ -821,7 +821,6 @@ export async function run() {
     try {
         Main.overview.hide();
         await Scripting.waitLeisure();
-        // A group is eligible only beyond the four recent direct-window slots.
         // Scripting's convenience wrappers log and swallow D-Bus failures instead of rejecting.
         for (let i = 0; i < 10; i++)
             await helper.CreateWindowAsync(640 + i * 20, 480, false, false, false, false);

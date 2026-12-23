@@ -1,6 +1,6 @@
 # Window Switching Redux
 
-Switch straight to one of your four most recent windows, even when several belong
+Switch straight to one of your three most recent windows, even when several belong
 to the same app. This GNOME Shell 51 extension puts live window previews under
 your usual application-switching shortcut.
 
@@ -32,7 +32,7 @@ under your pointer. It follows GNOME’s `current-workspace-only` app-switcher
 setting and can select windows on other monitors.
 
 Turn on **Separate Overlays by Monitor** in the extension's preferences to show
-each window on its own monitor. The switcher still picks the four most recent
+each window on its own monitor. The switcher still picks the three most recent
 windows across all monitors. Tab keeps the same order. Use the arrow keys to
 move to a neighboring monitor.
 
